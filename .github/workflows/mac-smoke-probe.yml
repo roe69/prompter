@@ -1,0 +1,30 @@
+name: Mac smoke probe
+
+on:
+  push:
+    branches: [mac-smoke-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ["self-hosted", "mac-arm-build"]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Session diagnostics
+        run: |
+          id; launchctl managername || true; launchctl print "gui/$(id -u)" 2>&1 | head -3 || true
+          ls -l /dev/console; pgrep -lf WindowServer || true
+          screencapture -x /tmp/probe.png; echo "screencapture exit $?"
+        continue-on-error: true
+      - run: npm ci
+      - run: npm run make:mac:arm64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Smoke-test the packaged app
+        run: node scripts/smoke-packaged.js "out/Prompter-darwin-arm64/Prompter.app/Contents/MacOS/Prompter"
