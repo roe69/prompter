@@ -15,7 +15,7 @@ const exe = process.argv[2];
 if (!exe) { console.error('usage: smoke-packaged.js <app executable>'); process.exit(2); }
 const TIMEOUT_MS = Number(process.env.PROMPTER_SMOKE_TIMEOUT_MS || 120000);
 
-const child = spawn(exe, ['--smoke'], { env: { ...process.env, PROMPTER_SMOKE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const child = spawn(exe, ['--smoke', ...(process.env.PROMPTER_SMOKE_ARGS ? process.env.PROMPTER_SMOKE_ARGS.split(' ') : [])], { env: { ...process.env, PROMPTER_SMOKE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let out = '';
 child.stdout.on('data', d => { out += d; process.stdout.write(d); });
 child.stderr.on('data', d => process.stderr.write(d));

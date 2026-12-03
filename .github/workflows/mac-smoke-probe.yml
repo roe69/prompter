@@ -26,5 +26,16 @@ jobs:
       - run: npm run make:mac:arm64
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-      - name: Smoke-test the packaged app
+      - name: Smoke with --disable-gpu
+        continue-on-error: true
+        env:
+          PROMPTER_SMOKE_ARGS: --disable-gpu
+        run: node scripts/smoke-packaged.js "out/Prompter-darwin-arm64/Prompter.app/Contents/MacOS/Prompter"
+      - name: Smoke with --use-gl=swiftshader
+        continue-on-error: true
+        env:
+          PROMPTER_SMOKE_ARGS: --use-gl=angle --use-angle=swiftshader
+        run: node scripts/smoke-packaged.js "out/Prompter-darwin-arm64/Prompter.app/Contents/MacOS/Prompter"
+      - name: Smoke default
+        continue-on-error: true
         run: node scripts/smoke-packaged.js "out/Prompter-darwin-arm64/Prompter.app/Contents/MacOS/Prompter"
