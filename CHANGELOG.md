@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- Browser tabs of another chat no longer play sound: only the open chat's tabs are heard.
+
 ## [0.1.57]
 
 ### Fixed

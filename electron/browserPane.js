@@ -62,6 +62,9 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
   const closed = []; // recently closed tab URLs, newest last (Reopen closed tab)
 
   const wcOf = t => t.view.webContents;
+  // Only the open chat's tabs are heard: the others are muted while it is away, and a tab the
+  // user muted stays muted (`t.muted`).
+  const syncAudio = t => { try { wcOf(t).setAudioMuted(!!t.muted || t.scope !== scope); } catch {} };
   const host = () => window.webContents;
 
   function snapshot(reveal = false, sc = scope) {
@@ -74,7 +77,7 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
         return {
           id: t.id, url: wc.getURL() || t.pendingUrl || '', title: wc.getTitle() || '', loading: wc.isLoading(),
           canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward(),
-          audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(),
+          audible: wc.isCurrentlyAudible(), muted: !!t.muted,
         };
       }),
     };
@@ -123,6 +126,7 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
     const t = { id, view, pendingUrl: url, scope: sc };
     tabs.set(id, t);
     const wc = view.webContents;
+    syncAudio(t);
     for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-fail-load']) wc.on(ev, () => push());
     // Popups and target=_blank links become new tabs in the pane (web URLs only).
     // Electron has no popup blocker, so cap the tab count: a page looping on window.open must
@@ -277,7 +281,7 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
       case 'closeOthers': { const t = tabs.get(a); if (t) for (const x of inScope(t.scope)) if (x.id !== a) close(x.id); return; }
       case 'closeRight': { const t = tabs.get(a); const ids = t ? inScope(t.scope).map(x => x.id) : []; const i = ids.indexOf(a); if (i >= 0) for (const id of ids.slice(i + 1)) close(id); return; }
       case 'hardReload': return withTab(a, (_t, wc) => wc.reloadIgnoringCache());
-      case 'mute': return withTab(a, (_t, wc) => wc.setAudioMuted(!!b));
+      case 'mute': { const t = tabs.get(a); if (t) { t.muted = !!b; syncAudio(t); } push(); return; }
       case 'print': return withTab(a, (_t, wc) => wc.print());
       case 'savePage': { const t = tabs.get(a); return t ? savePage(wcOf(t)) : null; }
       case 'devtools': if (!devAllowed()) throw new Error('developer tools are off'); return withTab(a, (_t, wc) => wc.toggleDevTools());
@@ -311,6 +315,7 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
         }
         const switched = from == null && to !== scope;
         scope = to;
+        for (const t of tabs.values()) syncAudio(t);
         place();
         if (!window.isDestroyed()) host().send('prompter:browser-state', snapshot(false));
         // The window opens the pane for a chat that has tabs and hides it for one that has none.
