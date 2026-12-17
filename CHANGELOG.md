@@ -4,6 +4,8 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.57]
+
 ### Fixed
 
 - The chat and the message box no longer jump up and down at some window sizes while a reply runs: the status line and the agent rows keep their height as their timers and counts change.
@@ -906,7 +908,8 @@ First release of Prompter, a desktop front end for coding-agent CLIs. It grew ou
 - Routes answer HTTP 501 when the active provider lacks an optional member; child processes don't inherit an AppImage's own `PATH` / `LD_LIBRARY_PATH` entries.
 - Docs: README, CONTRIBUTING (with a provider skeleton), architecture and provider references, issue and PR templates.
 
-[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.56...HEAD
+[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.57...HEAD
+[0.1.57]: https://github.com/roe69/prompter/compare/v0.1.56...v0.1.57
 [0.1.56]: https://github.com/roe69/prompter/compare/v0.1.55...v0.1.56
 [0.1.55]: https://github.com/roe69/prompter/compare/v0.1.54...v0.1.55
 [0.1.54]: https://github.com/roe69/prompter/compare/v0.1.53...v0.1.54
