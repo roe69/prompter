@@ -483,3 +483,18 @@ test('mac update signature: same Developer ID team required once this copy has o
   await assert.rejects(install.checkMacSignature('/adhoc', '/cur', { teamOf, verifyRun: async () => ok }), /no Developer ID/);
   await assert.rejects(install.checkMacSignature('/good', '/cur', { teamOf, verifyRun: async () => ({ code: 1, stdout: '', stderr: 'a sealed resource is missing or invalid' }) }), /does not verify/);
 });
+
+test('prefs: check interval is one of the offered choices and survives a restart', async () => {
+  const { createUpdater } = require('../electron/updater');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'));
+  const app = { getVersion: () => '0.1.0', isPackaged: false, getPath: () => dataDir };
+  const make = () => createUpdater({ app, dialog: {}, shell: {}, safeStorage: { isEncryptionAvailable: () => false }, dataDir, send: () => {}, getWindow: () => null, smoke: true });
+  const u = make();
+  assert.strictEqual((await u.handle('prefs', {})).checkEvery, 60);
+  await assert.rejects(u.handle('prefs', { checkEvery: 7 }));
+  const s = await u.handle('prefs', { autoCheck: false, checkEvery: 1440 });
+  assert.strictEqual(s.checkEvery, 1440); assert.strictEqual(s.autoCheck, false);
+  const again = await make().handle('prefs', {});
+  assert.strictEqual(again.checkEvery, 1440); assert.strictEqual(again.autoCheck, false);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});

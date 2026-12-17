@@ -10,7 +10,7 @@ checksums, handling auth on redirects) are pure functions tested by `test/update
 ## What the user sees
 
 - Prompter checks on launch and then every hour. **Settings > Updates >
-  Check automatically** turns this off. **Check for updates** in Settings and **Check for
+  Check for updates** sets how often (15 minutes to a day) or turns it off with Never. **Check for updates** in Settings and **Check for
   Updates...** in the app menu (the Prompter menu on macOS, Help elsewhere) run a check at any
   time.
 - When a newer version exists, a banner says **Prompter X.Y.Z is available**, with

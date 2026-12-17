@@ -657,7 +657,8 @@ repository's own hooks run after them, and a repository that has its own
 
 ## Updates
 
-Prompter checks GitHub Releases on launch and every hour. When a new version is
+Prompter checks GitHub Releases on launch and every hour (**Settings, Updates,
+Check for updates** sets how often, or Never). When a new version is
 out it downloads it, checks it against the release's SHA-256 sums and installs it
 in the background; the new version starts the next time you open Prompter, or
 click **Restart now** in the banner. Turn this off with **Settings, Updates,

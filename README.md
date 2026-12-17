@@ -35,7 +35,7 @@ once with the CLI's own login. On a Mac, the first time,
 right-click Prompter and choose **Open** (the app is not notarized). More
 install help is in the [guide](docs/GUIDE.md#installing).
 
-Prompter updates itself: it checks GitHub Releases every hour, verifies the
+Prompter updates itself: it checks GitHub Releases every hour (or as often as you set), verifies the
 download against the release's SHA-256 sums and installs it in the background.
 A .deb or .rpm install, and macOS, ask first. See [Updates](docs/GUIDE.md#updates).
 

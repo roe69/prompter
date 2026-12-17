@@ -13,6 +13,7 @@
     squirrel: 'Windows installer', 'win-other': 'unpacked Windows build', appimage: 'AppImage', 'linux-dir': 'unpacked Linux build (updated in place)', deb: '.deb package', rpm: '.rpm package',
     linux: 'unpacked Linux build (updates are downloaded from the release page)', mac: 'macOS app', 'mac-dmg': 'macOS app (opens the disk image to update)', source: 'running from source (use git pull)', unsupported: 'unsupported platform',
   };
+  const EVERY = [['off', 'Never'], ['15', 'Every 15 minutes'], ['60', 'Every hour'], ['360', 'Every 6 hours'], ['1440', 'Every day']];
   const CHANNELS = [['latest', 'Latest release'], ['prerelease', 'Prerelease (newest test build)']];
   const pct = p => (p && p.total ? Math.min(100, Math.round(p.received / p.total * 100)) : 0);
   const ago = t => { if (!t) return ''; const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(t).toLocaleString(); };
@@ -109,7 +110,7 @@
       <div class="sgrid" style="margin-bottom:10px">
         <label>Version</label><div>${esc(s.current)}${kind ? ` <span class="note">${GL.dot} ${esc(kind)}</span>` : ''}</div>
         <label>Update channel</label><select class="fi" id="updChannel" style="max-width:420px">${CHANNELS.map(([v, t]) => `<option value="${v}" ${s.channel === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-        <label>Check automatically</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="updAuto" ${s.autoCheck ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>On launch and every hour</span></label>
+        <label>Check for updates</label><select class="fi" id="updEvery" style="max-width:420px">${EVERY.map(([v, t]) => `<option value="${v}" ${(s.autoCheck ? String(s.checkEvery || 60) : 'off') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
         <label>Install automatically</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="updAutoInstall" ${s.autoInstall ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Install updates in the background<br><span class="note">Applies on next launch or Restart.${s.install && ['deb', 'rpm', 'mac', 'mac-dmg', 'win-other'].includes(s.install.kind) ? ' Asks first on this install.' : ''}</span></span></label>
         <label>GitHub access</label><div>${authLine(s)}</div>
         ${showToken ? `<label>GitHub token</label>${tokenRow}` : ''}
@@ -125,7 +126,11 @@
     try {
       if (e.target.id === 'updChannel') { update(await U.setPrefs({ channel: e.target.value })); toast('Update channel saved'); }
       else if (e.target.id === 'updAutoInstall') { update(await U.setPrefs({ autoInstall: e.target.checked })); toast(e.target.checked ? 'Updates install automatically' : 'Updates wait for your click'); }
-      else if (e.target.id === 'updAuto') { update(await U.setPrefs({ autoCheck: e.target.checked })); toast(e.target.checked ? 'Prompter checks for updates automatically' : 'Automatic update checks are off'); }
+      else if (e.target.id === 'updEvery') {
+        const v = e.target.value, on = v !== 'off';
+        update(await U.setPrefs(on ? { autoCheck: true, checkEvery: Number(v) } : { autoCheck: false }));
+        toast(on ? `Checks for updates ${e.target.selectedOptions[0].textContent.toLowerCase()}` : 'Automatic update checks are off');
+      }
     } catch (err) { toast(err.message || String(err)); }
   });
   modal.addEventListener('click', async e => {

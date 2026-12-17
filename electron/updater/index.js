@@ -20,8 +20,9 @@ const verify = require('./verify');
 const install = require('./install');
 
 const FIRST_CHECK_MS = 3 * 1000;   // on launch, once the window is up
-const EVERY_MS = 3600 * 1000;
-const DEFAULTS = { channel: DEFAULT_CHANNEL, autoCheck: true, autoInstall: true, lastCheck: null };
+// How often an automatic check runs, in minutes (Settings > Updates > Check for updates).
+const CHECK_EVERY = [15, 60, 360, 1440];
+const DEFAULTS = { channel: DEFAULT_CHANNEL, autoCheck: true, checkEvery: 60, autoInstall: true, lastCheck: null };
 // Install kinds that update in the background with no prompt: the new version is downloaded,
 // verified and put in place while the app runs, and starts on the next launch (or Restart now).
 // Packages (pkexec) and macOS (replacing the bundle needs the app to quit) still ask.
@@ -40,6 +41,7 @@ function createUpdater({ app, dialog, shell, safeStorage, dataDir, send, getWind
   let settings = { ...DEFAULTS };
   try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {}
   settings.channel = normalizeChannel(settings.channel);
+  if (!CHECK_EVERY.includes(settings.checkEvery)) settings.checkEvery = DEFAULTS.checkEvery;
 
   let installInfo = null;   // { kind, detail }
   let gh = { installed: null, signedIn: null, at: 0 };
@@ -96,6 +98,7 @@ function createUpdater({ app, dialog, shell, safeStorage, dataDir, send, getWind
       channel: settings.channel,
       effectiveChannel: state.effectiveChannel,
       autoCheck: settings.autoCheck,
+      checkEvery: settings.checkEvery,
       autoInstall: settings.autoInstall,
       installed: state.installed,
       auto: state.auto,
@@ -210,7 +213,7 @@ function createUpdater({ app, dialog, shell, safeStorage, dataDir, send, getWind
     timers = [];
     if (off || !settings.autoCheck) return;
     const a = setTimeout(() => check().catch(() => {}), FIRST_CHECK_MS);
-    const b = setInterval(() => check().catch(() => {}), EVERY_MS);
+    const b = setInterval(() => check().catch(() => {}), settings.checkEvery * 60e3);
     a.unref && a.unref(); b.unref && b.unref();
     timers = [a, b];
   }
@@ -428,6 +431,10 @@ function createUpdater({ app, dialog, shell, safeStorage, dataDir, send, getWind
           if (recheck && !['downloading', 'verifying', 'installing'].includes(state.phase)) { state.available = null; state.release = null; if (state.phase === 'available') state.phase = 'idle'; }
         }
         if (p.autoCheck != null) settings.autoCheck = !!p.autoCheck;
+        if (p.checkEvery != null) {
+          if (!CHECK_EVERY.includes(p.checkEvery)) throw new Error('Unknown check interval');
+          settings.checkEvery = p.checkEvery;
+        }
         if (p.autoInstall != null) settings.autoInstall = !!p.autoInstall;
         saveSettings(); schedule();
         if (recheck) check().catch(() => {});

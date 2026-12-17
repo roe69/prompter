@@ -17,6 +17,7 @@ Plain JS and CSS, no build step, served to the window from `src/web/`.
 - `src/web/panes.js` (terminal and browser panes; the browser's main-process side is `electron/browserPane.js`), `src/web/git.js` and `src/web/git.css`, `src/web/split.js`,
   `src/web/providers.js` (provider settings), `src/web/resize.js`, `src/web/updates.js`,
   `src/web/contextmenu/` (`docs/CONTEXT-MENUS.md`).
+- Settings, Updates: `renderSection` in `updates.js`; a new updater pref goes through `handle('prefs')` in `electron/updater/index.js` (validated, `DEFAULTS`, `publicState`). Trap: `setPrefs` in `electron/preload.js` and the `prompter:updates` handler in `electron/main.js` copy only named fields: add it to both.
 - Provider install buttons: `installHtml` in `providers.js` shows the command from `src/server/install.js`, and `installTool` in `app.js` opens the terminal.
 - Terminal copy/paste keys (all xterms): `window.CMTermKey` in `src/web/contextmenu/panes.js`; plain Ctrl+V stays off in agent and shell terminals (the CLI reads it for image paste).
 - Tab strips (`#browserTabs`, `#dockTabs`) are redrawn on every state push, so they take clicks through `tabClicks` in `panes.js` (press and release matched by tab id), never a `click` listener. Test with `Input.dispatchMouseEvent` press, wait, release on a page that changes its title on a timer.
