@@ -3455,12 +3455,12 @@ function renderWork() {
   t.textContent = `${w}...` + (secs ? `  ${PWait.duration(secs)}` : '') + tok;
   t.title = n ? 'Output tokens of this reply so far' + (TOK.exact ? '' : ' (estimated until the provider reports them)') : '';
 }
-// The chips of the runs a status line is about: each run once, at most eight.
+// The chips of the runs a status line is about: each run once, every one of them.
 function workRuns(refs) {
   const box = $('#workRuns'); if (!box) return;
   // The same run can be found two ways (by its id and as "the newest"): one chip.
   const seen = new Set(), chips = refs.map(runChip).join('').split(/(?=<button type="button" class="runchip")/).filter(c => { const k = S.ghRuns.get((c.match(/data-ghrun="([^"]*)"/) || [])[1]?.replace(/&amp;/g, '&'))?.d?.run.url || c; return c && !seen.has(k) && seen.add(k); });
-  const h = chips.slice(0, 8).join('') + (chips.length > 8 ? `<span class="runmore">+${chips.length - 8}</span>` : '');
+  const h = chips.join('');
   if (box._h !== h) { box._h = h; box.innerHTML = h; }
 }
 function keepWorkingLast() { const w = $('#working'); if (w && w !== thread().lastElementChild) thread().appendChild(w); }
