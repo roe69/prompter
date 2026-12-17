@@ -70,6 +70,8 @@ Plain JS and CSS, no build step, served to the window from `src/web/`.
 - `src/web/app.css`, `src/web/themes.css`, `src/web/theme.js`: colours come from theme tokens (`docs/THEMES.md`).
 - `src/web/agent.js`: what the `app_*` MCP tools call in the window.
 
+- Trap: live text (timers, token counts, "active ... ago") in a `flex-wrap` row makes the line count flip each tick near one width, and the chat jumps. Give such text `flex: 1 1 0` with a fixed `min-width` and ellipsis, in a row whose width does not follow its content (`#workText` in `.working`, `.wt` in `#agentRow`). Find it in a test copy by counting ResizeObserver callbacks on `#msgs`/`#composer` while changing the text.
+
 ## Rules
 - Source is 7-bit ASCII (the pre-commit hook rejects the rest, escapes included): a glyph goes into `GL`, built
   from its code point.

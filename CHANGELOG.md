@@ -4,6 +4,13 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- The chat and the message box no longer jump up and down at some window sizes while a reply runs: the status line and the agent rows keep their height as their timers and counts change.
+- Agent rows keep their time on the title's line, cutting a long title short instead.
+- A short window keeps room for the chat: the agent rows and queued messages take less height.
+- The browser pane shows only in the chat view, not in the Git and Code views; its button there goes back to the chat.
+
 ## [0.1.56]
 
 ### Fixed

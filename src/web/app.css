@@ -637,9 +637,11 @@ body.home #composer .wrap { max-width: calc(900px + 2 * var(--gutter)); }
 .sysnote { margin: 0 6px; }
 .divider { margin: 8px 0; }
 .errbox { margin: 0; align-self: flex-start; max-width: min(92%, 1000px); }
-.working { margin: -10px 0 -6px; align-self: flex-start; padding: 0 6px; gap: 8px; line-height: 20px; max-width: 100%; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.working { margin: -10px 0 -6px; align-self: stretch; padding: 0 6px; gap: 8px; line-height: 20px; max-width: 100%; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
 .working svg { width: 15px; height: 15px; flex: none; }
-#workText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The text changes every second (timer, tokens, countdown): its width must not decide what wraps, or near one width the
+   line count flips tick by tick and the chat above it jumps. It takes the room left and is cut short instead. */
+#workText { flex: 1 1 0; min-width: min(14em, calc(100% - 26px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 760px) {
   .msg.user .bubble { max-width: 88%; }
@@ -1042,7 +1044,7 @@ body.collapsed #thread { padding-top: 52px; }
 
 
 /* Queued messages: faded copies of your own message bubbles, right above the message box. */
-#queueRow { display: none; flex-direction: column; align-items: flex-end; gap: 6px; margin: 0 0 8px; max-height: 40vh; overflow-y: auto; }
+#queueRow { display: none; flex-direction: column; align-items: flex-end; gap: 6px; margin: 0 0 8px; max-height: min(40vh, max(64px, 100vh - 400px)); overflow-y: auto; }
 #queueRow.on { display: flex; }
 /* The status line while a reply is over but its run waits for background work. */
 .working[hidden] { display: none; }
@@ -1075,7 +1077,7 @@ body.collapsed #thread { padding-top: 52px; }
 /* The new session page has no session: nothing of another session's (what it waits for, its agents, its queue) shows there. */
 body.home #wakeRow, body.home #agentRow, body.home #queueRow { display: none !important; }
 /* Agents running in the session: what each is doing, its tool uses, tokens and time. */
-#agentRow { display: none; flex-direction: column; gap: 4px; margin: 0 0 8px; max-height: 50vh; overflow-y: auto; }
+#agentRow { display: none; flex-direction: column; gap: 4px; margin: 0 0 8px; max-height: min(50vh, max(64px, 100vh - 380px)); overflow-y: auto; } /* a short window keeps room for the chat */
 /* An open agent (its head, log and message box) gets the room it needs, so its log is the only thing that scrolls. */
 #agentRow:has(.arun.open) { max-height: calc(100vh - 220px); }
 /* A workflow's list of agents: with the row's head and foot, half the window before it scrolls; Show all lifts that. */
