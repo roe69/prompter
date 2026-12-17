@@ -127,7 +127,10 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
     tabs.set(id, t);
     const wc = view.webContents;
     syncAudio(t);
-    for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-fail-load']) wc.on(ev, () => push());
+    // The window lists only the open chat's tabs: another chat's page changing its title or
+    // sound says nothing to it (that chat reads its tabs afresh when it is opened).
+    const mine = () => { if (t.scope === scope) push(); };
+    for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-fail-load']) wc.on(ev, mine);
     // Popups and target=_blank links become new tabs in the pane (web URLs only).
     // Electron has no popup blocker, so cap the tab count: a page looping on window.open must
     // not be able to exhaust memory.
@@ -157,8 +160,8 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
       e.preventDefault();
       if (!input.isAutoRepeat) wc.reload();
     });
-    wc.on('render-process-gone', () => push());
-    wc.on('audio-state-changed', () => push());
+    wc.on('render-process-gone', mine);
+    wc.on('audio-state-changed', mine);
     wc.on('context-menu', (_e, p) => pageMenu(t, p));
     wc.loadURL(url).catch(() => {}); // failures show as an error page / did-fail-load
     return t;

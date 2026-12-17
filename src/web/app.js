@@ -2060,7 +2060,7 @@ async function pollSubchats() {
     fillSubchat(el, id);
   }
 }
-setInterval(pollSubchats, 3000);
+setInterval(() => { if (!document.hidden) pollSubchats(); }, 3000);
 // A chat an agent CLI is writing to on its own (started from another chat's shell, s.external):
 // no turn of Prompter's to follow, so its transcript is read again every few seconds and what is
 // new is added, until the process is gone. S.ext: the open chat's id, the messages drawn, and
@@ -2095,7 +2095,7 @@ function setBusyExternal(on) {
   if (!el) { el = document.createElement('div'); el.id = 'extWork'; el.className = 'extwork'; el.innerHTML = `${spinHtml()}<span>An agent started from a shell command is working in this chat. It updates here as it goes; you can write once it has finished, or stop it (the Stop button, or Esc).</span>`; }
   if (el.parentNode !== thread() || el.nextSibling) thread().appendChild(el);
 }
-setInterval(pollExternal, 3000);
+setInterval(() => { if (!document.hidden) pollExternal(); }, 3000);
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-opensub]'); if (b) { e.stopPropagation(); openSession(b.dataset.opensub); } });
 // ---------- permission prompts ----------
 // The agent CLI asks before a tool call it may not run on its own (the turn's 'permission'
@@ -6469,7 +6469,10 @@ if (!SPLIT) setTimeout(() => console.info('[startup] ' + JSON.stringify(BOOT)), 
   if (!SPLIT && !first) { await listed; newSession(); }
   loadPrefs(); loadCatalog(); loadModels(); Promise.all([loadPrompts(), loadInstrSets()]).then(() => { syncInstr(); syncPills(); renderSetup(); }); loadPrintCmds(); loadLimits(); loadAuth();
   // The frame of a split view reads the main page's list instead of scanning again.
-  setInterval(SPLIT ? () => { try { S.sessions = parent.Split.sessions(); } catch {} } : loadSessions, 5000);
+  // A minimized window does not rescan every provider's sessions (each scan stats hundreds of files
+  // on the main process); it reads them again the moment it shows.
+  setInterval(SPLIT ? () => { try { S.sessions = parent.Split.sessions(); } catch {} } : () => { if (!document.hidden) loadSessions(); }, 5000);
+  if (!SPLIT) document.addEventListener('visibilitychange', () => { if (!document.hidden) loadSessions(); });
   setInterval(() => { updateCache(); renderLimits(); }, 20000);
   setInterval(() => { if (!document.hidden) loadUsage(); }, 90000);
 })();

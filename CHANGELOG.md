@@ -7,6 +7,7 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - Browser tabs of another chat no longer play sound: only the open chat's tabs are heard.
+- A minimized window uses less: the chat list, agent checks and other chats' browser tabs no longer update it in the background; it catches up as soon as it shows.
 
 ## [0.1.57]
 
