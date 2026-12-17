@@ -6,8 +6,9 @@
 // results, with the Agent tool_use id it belongs to), divider, note (a hook that failed, an API
 // retry, a reply the safeguards stopped), task (a subagent, a workflow (with `wf`: its phases and agents, and `calls`: tool
 // uses per agent) or other background task started, got on, or ended), bgtasks (how many
-// background tasks run now), result, ratelimit. A user event with `pushed` is a message that was
-// sent into the running turn, at the moment the CLI took it up.
+// background tasks run now), schedule (a job the CLI keeps in its own process and runs later:
+// CronCreate, CronDelete, ScheduleWakeup; op add, remove, or fired), result, ratelimit. A user
+// event with `pushed` is a message that was sent into the running turn, at the moment the CLI took it up.
 // The parser also reports the session id, the slash command list and rate-limit info so the
 // server can track them without knowing the CLI's format.
 
@@ -96,8 +97,31 @@ function refusalNote(ev) {
   const from = pick('original_model', 'originalModel'), to = pick('fallback_model', 'fallbackModel'), cat = pick('api_refusal_category', 'apiRefusalCategory');
   return { type: 'note', kind: 'refusal', bad: true, title: `Reply stopped by the model's safeguards${cat ? ` (${cat})` : ''}${to ? `, retried with ${to}` : ''}`, text: String(ev.content || pick('api_refusal_explanation', 'apiRefusalExplanation')).trim().slice(0, 4000), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(ev.uuid ? { uuid: ev.uuid } : {}) };
 }
+// ---- schedules: CronCreate and ScheduleWakeup (the /loop skill) keep a job in the CLI's own
+// process ("session-only"): it runs only while that process lives. Its tool call has the job's
+// cron and prompt, its result (tool_use_result) the id and next time; a job that comes due starts
+// a reply marked by a command_lifecycle line with wakeup_source schedule_wakeup.
+const SCHED_TOOLS = new Set(['CronCreate', 'CronDelete', 'ScheduleWakeup']);
+const LOOP_ID = 'loop'; // ScheduleWakeup holds one pending wake-up per session
+// The chat shows a job's run as one quiet line (app.js sysNotice), live and in the transcript.
+const scheduledText = prompt => `<prompter-scheduled>${String(prompt || '').trim()}</prompter-scheduled>`;
+const msOf = ts => { const t = Date.parse(ts); return Number.isFinite(t) ? t : Date.now(); };
+function scheduleEvent(call, block, r, ts) {
+  const inp = call.input || {}, text = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map(b => (b && b.type === 'text' ? b.text : '')).join('') : '';
+  if (call.name === 'CronDelete') return inp.id ? { type: 'schedule', op: 'remove', id: String(inp.id) } : null;
+  if (call.name === 'ScheduleWakeup') {
+    if (inp.stop) return { type: 'schedule', op: 'remove', id: LOOP_ID };
+    const s = Number(inp.delaySeconds); if (!(s > 0)) return null;
+    const p = String(inp.prompt || '');
+    return { type: 'schedule', op: 'add', id: LOOP_ID, human: 'Loop', recurring: false, prompt: p === '<<autonomous-loop-dynamic>>' ? 'Next loop step' : p.slice(0, 2000), reason: String(inp.reason || '').slice(0, 300), next: msOf(ts) + s * 1000, at: msOf(ts) };
+  }
+  const id = (r && typeof r.id === 'string' && r.id) || (text.match(/\b(?:job|task) ([0-9a-f]{6,})\b/) || [])[1];
+  if (!id) return null;
+  return { type: 'schedule', op: 'add', id, cron: String(inp.cron || ''), human: String((r && r.humanSchedule) || inp.cron || ''), recurring: r && r.recurring != null ? !!r.recurring : inp.recurring !== false, prompt: String(inp.prompt || '').slice(0, 2000), next: r && Number(r.nextFireAt) > 0 ? Number(r.nextFireAt) : null, at: msOf(ts) };
+}
 function createTurnParser() {
   let replays = 0; // user messages the CLI echoed (live input): the first is the turn's own prompt
+  const schedCalls = new Map(); // tool_use id -> { name, input } of a schedule tool, until its result
   return function parseLine(line) {
     const out = { events: [] };
     let ev; try { ev = JSON.parse(line); } catch { return out; }
@@ -140,6 +164,13 @@ function createTurnParser() {
         out.events.push({ type: 'user', message: ev.message, uuid: ev.uuid || null, ...(typeof ev.timestamp === 'string' ? { ts: ev.timestamp } : {}), pushed: true });
         return out;
       }
+      const blocks = Array.isArray(ev.message && ev.message.content) ? ev.message.content : [];
+      if (ev.type === 'assistant') for (const b of blocks) { if (b && b.type === 'tool_use' && SCHED_TOOLS.has(b.name)) schedCalls.set(b.id, { name: b.name, input: b.input }); }
+      else for (const b of blocks) {
+        const call = b && b.type === 'tool_result' && schedCalls.get(b.tool_use_id); if (!call) continue;
+        schedCalls.delete(b.tool_use_id);
+        const se = !b.is_error && scheduleEvent(call, b, ev.tool_use_result, ev.timestamp); if (se) out.events.push(se);
+      }
       const summary = ev.type === 'user' ? compactSummary(ev) : null;
       if (summary != null) { out.events.push({ type: 'compact', text: summary, uuid: ev.uuid || null }); return out; }
       const detail = ev.type === 'user' ? toolDetail(ev.tool_use_result) : null;
@@ -154,6 +185,8 @@ function createTurnParser() {
     } else if (ev.type === 'system' && ev.subtype === 'background_tasks_changed' && Array.isArray(ev.tasks)) {
       // How many background tasks (agents, shell commands) the CLI has running now.
       out.events.push({ type: 'bgtasks', count: ev.tasks.length });
+    } else if (ev.type === 'command_lifecycle' && ev.state === 'started' && ev.wakeup_source === 'schedule_wakeup') {
+      out.events.push({ type: 'schedule', op: 'fired', at: msOf(ev.written_at), uuid: ev.command_uuid || null });
     } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
       out.events.push(compactDivider(ev.compact_metadata || ev.compactMetadata));
     } else if (ev.type === 'system' && ev.subtype === 'hook_response' && ev.outcome && ev.outcome !== 'success') {
@@ -173,4 +206,4 @@ function createTurnParser() {
   };
 }
 
-module.exports = { createTurnParser, RETRACT_REQ, subMeta, toolDetail, compactDivider, compactSummary, refusalNote };
+module.exports = { createTurnParser, LOOP_ID, scheduledText, RETRACT_REQ, subMeta, toolDetail, compactDivider, compactSummary, refusalNote };

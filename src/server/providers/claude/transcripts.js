@@ -7,7 +7,7 @@ const { stripSync } = require('../title');
 const { PROJECTS_DIR } = require('./paths');
 const { isMainThread, workerData } = require('worker_threads');
 const { cachedRecords } = require('../recordCache');
-const { subMeta, toolDetail, compactDivider, compactSummary, refusalNote } = require('./stream');
+const { subMeta, toolDetail, compactDivider, compactSummary, refusalNote, scheduledText } = require('./stream');
 
 const ID_RE = /^[0-9a-f-]{36}$/;
 
@@ -216,7 +216,12 @@ function loadTranscript(file, recs) {
     if (r.type === 'user' || r.type === 'assistant') {
       // Injected by the CLI, not typed by the user: a skill's instructions are kept (shown inside
       // the Skill step that loaded them); other meta records (reminders, caveats) are dropped.
-      if (r.isMeta) { if (r.sourceToolUseID && r.type === 'user') out.push({ type: 'user', meta: true, source: r.sourceToolUseID, message: r.message, uuid: r.uuid || null }); continue; }
+      // A scheduled job's prompt (CronCreate, ScheduleWakeup) is kept as a quiet line.
+      if (r.isMeta) {
+        if (r.sourceToolUseID && r.type === 'user') out.push({ type: 'user', meta: true, source: r.sourceToolUseID, message: r.message, uuid: r.uuid || null });
+        else if (r.type === 'user' && (r.turnOrigin === 'scheduled' || r.wakeupSource === 'schedule_wakeup')) out.push({ type: 'user', message: { role: 'user', content: scheduledText(userText(r)) }, ts: r.timestamp, uuid: r.uuid || null });
+        continue;
+      }
       if (r.type === 'user' && typeof r.message?.content === 'string' && isNoise(r.message.content)) continue;
       const summary = r.type === 'user' ? compactSummary(r) : null;
       if (summary != null) { out.push({ type: 'compact', text: summary, uuid: r.uuid || null }); continue; }

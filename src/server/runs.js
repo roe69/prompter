@@ -16,6 +16,8 @@ const { inScope } = require('./turnScope');
 const { createTaskTails } = require('./taskOutput');
 const { setRateLimit } = require('./limitsStore');
 const { createTitles } = require('./titles');
+const { cronNext } = require('./cron');
+const LOOP_ID = 'loop'; // the one pending wake-up of ScheduleWakeup (providers/claude/stream.js)
 
 const RUN_ID_RE = /^[0-9a-f-]{36}$/;
 const POLL_MS = 80;
@@ -95,7 +97,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   // Whether a reply that has ended may keep its input open a moment for the CLI's suggested next
   // message: ({ runId, sessionId }) -> boolean. False when a message is already queued for the
   // session, which should go out at once rather than wait (routes.js).
-  let suggestHook = null;
+  let suggestHook = null, scheduleHook = null;
   const dir = dataDir ? path.join(dataDir, 'runs') : null;
   const files = runId => ({ meta: path.join(dir, `${runId}.json`), input: path.join(dir, `${runId}.in`), out: path.join(dir, `${runId}.out`), err: path.join(dir, `${runId}.err`), fifo: path.join(dir, `${runId}.fifo`) });
 
@@ -174,6 +176,8 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
         // A task notice shown already (from the transcript, or repeated before): once only.
         if (ev.type === 'user' && ev.pushed && ev.uuid) { const seen = run.noticeIds || (run.noticeIds = new Set()); if (seen.has(ev.uuid)) continue; seen.add(ev.uuid); }
         if (ev.type === 'init' && !run.replaying) for (const n of missedNotices(run)) broadcast(run, n);
+        // A job the CLI keeps to run later (CronCreate, /loop): kept with the run (see onSchedule).
+        if (ev.type === 'schedule') { onSchedule(run, ev); continue; }
         // A running command's output: to the windows, not kept with the run's events (./taskOutput.js).
         if (ev.type === 'tooloutput') { tails.onOutput(run, ev); continue; }
         // The turn's answer to taking a sent-in message back (retract).
@@ -195,6 +199,46 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
         }
       }
     }
+  }
+  // ---- scheduled jobs: CronCreate and ScheduleWakeup keep a job in the CLI's own process, which
+  // runs it when it comes due (a new reply in the same turn). It dies with that process, so a turn
+  // that holds one is kept open like one with background work (settleLive), and its jobs are
+  // listed with the session's wake-ups (routes.js /api/wakes). Rebuilt from the output on recover.
+  function onSchedule(run, ev) {
+    const sc = run.schedules || (run.schedules = new Map());
+    let job = null;
+    if (ev.op === 'add') { job = { id: ev.id, cron: ev.cron || '', human: ev.human || '', recurring: !!ev.recurring, prompt: ev.prompt || '', reason: ev.reason || '', next: ev.next || null, at: ev.at || Date.now() }; sc.set(ev.id, job); }
+    else if (ev.op === 'remove') { job = sc.get(ev.id) || { id: ev.id }; sc.delete(ev.id); }
+    else if (ev.op === 'fired') {
+      // The line names no job: the one due nearest to then.
+      const at = ev.at || Date.now();
+      job = [...sc.values()].sort((a, b) => Math.abs((a.next || Infinity) - at) - Math.abs((b.next || Infinity) - at))[0] || null;
+      if (job && !job.recurring) sc.delete(job.id);
+      else if (job) job.next = cronNext(job.cron, at) || null;
+    }
+    broadcast(run, { type: 'schedule', op: ev.op, id: job ? job.id : null, prompt: job ? job.prompt : '', uuid: ev.uuid || null, ts: ev.at ? new Date(ev.at).toISOString() : null, count: sc.size });
+    if (run.replaying) return;
+    if (scheduleHook && run.sessionId) { try { scheduleHook({ runId: run.id, sessionId: run.sessionId }); } catch {} }
+    settleLive(run);
+  }
+  const schedCount = run => (run.schedules ? run.schedules.size : 0);
+  /** A session's scheduled jobs in its running turn: [{ id, cron, human, recurring, prompt, reason, next, at, runId }]. */
+  function schedules(sessionId) {
+    const run = runs.get(forSession(sessionId));
+    return run && run.schedules ? [...run.schedules.values()].map(j => ({ ...j, runId: run.id })) : [];
+  }
+  /** Whether the run's reply has ended and nothing but its scheduled jobs keeps it: the chat is not at work. */
+  function onlyScheduled(runId) {
+    const run = runs.get(runId), L = run && !run.done && run.live;
+    return !!(L && !L.closed && L.idle && !L.pending.length && !L.bg && schedCount(run) > 0);
+  }
+  /** Ask the agent to delete one of its jobs (only it can): a message into the turn. */
+  function cancelSchedule(runId, id) {
+    const run = runs.get(runId);
+    if (!run || !run.schedules || !run.schedules.has(id)) return false;
+    const text = id === LOOP_ID ? 'Stop the loop: call ScheduleWakeup with stop: true, then end your reply in one line.'
+      : `Cancel the scheduled job ${id}: call CronDelete with id "${id}", then end your reply in one line.`;
+    return push(runId, text);
   }
   // A reply the CLI starts by itself for a task notice (a Monitor's event, a task that ended)
   // does not always repeat the notice in its stream, and the window then shows an old one. Those
@@ -251,7 +295,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   // to its result has yet to start.
   function settleLive(run, grace) {
     const L = run.live; if (!L || L.closed || run.replaying || !L.idle || L.pending.length) return;
-    if (!L.bg) {
+    if (!L.bg && !schedCount(run)) {
       // The CLI writes its suggested next message about a second after the reply, and only while
       // its input is open: wait for it (or suggestWaitMs) before closing. Not when a message is
       // queued for the session: that goes out now (endSuggestWait).
@@ -269,15 +313,17 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     }
     // Only background work goes on: the session's agent is free, a queued message can go in.
     if (idleHook && run.sessionId) { try { idleHook({ runId: run.id, sessionId: run.sessionId }); } catch {} }
+    // Only its jobs keep it: the sidebar stops showing the chat at work.
+    if (!L.bg && scheduleHook && run.sessionId) { try { scheduleHook({ runId: run.id, sessionId: run.sessionId }); } catch {} }
   }
   // A recovered turn (Prompter restarted, e.g. for an update) whose input was already closed by
   // the Prompter before: its reply had ended, and a CLI still there is one that never saw its input
   // close (macOS 27, see closeLive). Nothing can reach it any more, so it is ended like closeLive's
   // would have been; before this, such a chat stayed "running in the background" until Stop.
   function endIfIdle(run) {
-    if (run.live || !run.samePid || !run.outIdle || run.outBg > 0 || run.done) return;
+    if (run.live || !run.samePid || !run.outIdle || run.outBg > 0 || schedCount(run) || run.done) return;
     const t = setTimeout(() => {
-      if (run.done || run.finishing || !pidAlive(run.pid) || !run.outIdle || run.outBg > 0) return;
+      if (run.done || run.finishing || !pidAlive(run.pid) || !run.outIdle || run.outBg > 0 || schedCount(run)) return;
       run.endedIdle = true; killPid(run.pid, 'SIGTERM');
     }, eofExitMs);
     if (t.unref) t.unref();
@@ -342,7 +388,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     return true;
   }
   /** Whether the run's reply has ended and it only waits for its background tasks. */
-  function waiting(runId) { const L = canPush(runId) && runs.get(runId).live; return !!(L && L.idle && !L.pending.length && L.bg > 0); }
+  function waiting(runId) { const L = canPush(runId) && runs.get(runId).live; return !!(L && L.idle && !L.pending.length && (L.bg > 0 || schedCount(runs.get(runId)) > 0)); }
   /**
    * Send a message into a running turn. `now`: what the agent is writing is cut short; otherwise
    * it is taken up at the agent's next step. Either way a tool call in progress ends first, and
@@ -708,7 +754,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
 
   /** The session a run belongs to, once known. */
   const sessionOf = runId => { const r = runs.get(runId); return (r && r.sessionId) || null; };
-  return { sessionOf, start, attach, stop, stopAll, canPush, push, retract, onLateRetract: fn => { lateHook = fn; }, unsent, waiting, endSuggestWait, suggestDue, onIdle: fn => { idleHook = fn; }, onReply: fn => { replyHook = fn; }, onSuggestWait: fn => { suggestHook = fn; },
+  return { sessionOf, start, attach, stop, stopAll, canPush, push, retract, onLateRetract: fn => { lateHook = fn; }, unsent, waiting, endSuggestWait, suggestDue, onIdle: fn => { idleHook = fn; }, onReply: fn => { replyHook = fn; }, onSuggestWait: fn => { suggestHook = fn; }, onSchedule: fn => { scheduleHook = fn; }, schedules, onlyScheduled, cancelSchedule,
     /** The turns running now: [{ runId, pid, sessionId }]. */
     active: () => [...runs.values()].filter(r => !r.done && r.pid).map(r => ({ runId: r.id, pid: r.pid, sessionId: r.sessionId || null })), detachAll, recover, forSession, resumeAfterStop, wait, ask, answer, hold, setMode, asking, onEnd: fn => { endHook = fn; },
     /** What a provider's CLI last listed as its chat-turn commands: { names, commands }. */

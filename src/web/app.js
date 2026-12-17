@@ -372,8 +372,10 @@ function itemHtml(s, side) {
 // nothing about when the chat goes on (the cache can still go cold during a long wait).
 function waitChip(s) {
   const w = s.wake, now = Date.now(), m = ms => { const v = Math.max(0, Math.round(ms / 60000)); return v < 60 ? `${v}m` : `${Math.floor(v / 60)}h${v % 60 ? (v % 60) + 'm' : ''}`; };
-  const text = !w ? '' : w.kind === 'timer' ? m(w.due - now) : m(now - w.startedAt);
+  const timed = w && (w.kind === 'timer' || w.kind === 'schedule');
+  const text = !w ? '' : timed ? (w.due ? m(w.due - now) : '') : m(now - w.startedAt);
   const tip = !w ? `Waiting to wake up: ${s.waiting} thing${s.waiting > 1 ? 's' : ''} the agent set`
+    : w.kind === 'schedule' ? `Scheduled: ${w.reason}\n${w.human ? w.human + (w.due ? ', ' : '') : ''}${w.due ? `next at ${new Date(w.due).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${s.waiting > 1 ? `\n(${s.waiting} wake-ups and schedules)` : ''}`
     : `Waiting: ${w.reason}\n${w.kind === 'timer' ? `wakes at ${new Date(w.due).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `running for ${text}${w.timeoutAt ? `, gives up at ${new Date(w.timeoutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ' in the terminal'}`}${s.waiting > 1 ? `\n(${s.waiting} wake-ups set)` : ''}`;
   return `<span class="ago wait" title="${esc(tip)}">${icon('clock')}${text ? `<span>${text}</span>` : ''}</span>`;
 }
@@ -435,7 +437,8 @@ const folderKey = s => s.cwd && !isScratch(s.cwd) ? s.cwd : isOwnScratch(s.cwd) 
 // reports for the session), or a reply is running. Such chats sit in "Active" until it expires.
 const cacheLeft = s => (s.lastApiAt ? (s.cacheTtlMs || 300e3) - (Date.now() - s.lastApiAt) : 0);
 // At work: in a turn Prompter runs, or in an agent CLI another chat's agent started from its shell (s.external).
-const atWork = s => !!(s.running || s.external);
+// A turn kept open only for the jobs its agent scheduled (s.idleSched) is not at work.
+const atWork = s => !!((s.running && !s.idleSched) || s.external);
 const isWarm = s => atWork(s) || cacheLeft(s) > 0;
 // Whether the row may show the cache countdown: only where the provider reports how long its
 // cache lasts (cacheTtlMs in the session's metadata). Other chats show their age, and stay in
@@ -2358,6 +2361,14 @@ const scrollDown = force => { const m = $('#msgs'); if (force) S.stick = true; i
 // CLI-injected notices (background task finished, etc.) show as one quiet line, not a bubble:
 // what ended ("Agent finished"), its name, and when (ts: the record's time, else now when live).
 function sysNotice(text, ts) {
+  // A job the agent scheduled (CronCreate, /loop) came due: its prompt, as one line.
+  const sj = /^\s*<prompter-scheduled>([\s\S]*)<\/prompter-scheduled>\s*$/.exec(String(text));
+  if (sj) {
+    const p = sj[1].replace(/\s+/g, ' ').trim(), at = Date.parse(ts || '') || (S.replaying ? 0 : Date.now());
+    const d = document.createElement('div'); d.className = 'sysnote tasknote'; d.dataset.nkey = `sched\n${p}`;
+    d.innerHTML = `<span class="dot ok"></span><span class="st">Scheduled task</span><span class="sm" title="${esc(sj[1].trim().slice(0, 2000))}">${esc(p.slice(0, 160))}</span><span class="ncount"></span>${at ? replyTime(at) : ''}`;
+    return d;
+  }
   const m = String(text).match(/^\s*<task-notification>([\s\S]*)<\/task-notification>/);
   if (!m) return null;
   const pick = tag => (m[1].match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`)) || [])[1] || '';
@@ -5199,6 +5210,11 @@ function attachRun(runId, fromHistory) {
       case 'title': if (!S.replaying) loadSessions(); return; // a new session's name (runs.js earlyTitle)
       case 'task': onTask(ev); return;
       case 'tooloutput': showLiveOutput(ev); return;
+      // A job the agent scheduled was set, deleted or came due (runs.js onSchedule).
+      case 'schedule':
+        if (ev.op === 'fired' && ev.prompt && !above(ev)) addMessage({ type: 'user', message: { role: 'user', content: `<prompter-scheduled>${ev.prompt}</prompter-scheduled>` }, uuid: ev.uuid, ts: ev.ts });
+        if (!S.replaying) loadWakes();
+        return;
       case 'bgtasks': S.bgCount = ev.count; if (ev.count > 0) unsettle(); if (!S.replaying && S.afterResult && !S.waiting && ev.count > 0) showWaiting(); return;
       case 'pushing': {
         // The back end can send a queued message into the reply by itself (the agent only waits for
@@ -5385,7 +5401,8 @@ async function send(mode = null) {
   if (routed) { remember(text); S.hist = null; $('#input').value = ''; autosize(); validateSend(); dropDraft(); return; }
   if (!S.current && !CFG.newCwd) { toggleMenu('folderMenu', true); return; }
   // The reply has ended and its turn is about to (settle): sent as usual once it has, below.
-  const ending = S.runId && S.settling && !S.queueItems.length && !mode ? endSettling() : null;
+  // Not a turn kept open for its scheduled jobs: it does not end, the message goes into it (queue).
+  const ending = S.runId && S.settling && !S.queueItems.length && !mode && !S.wakes.some(w => w.kind === 'schedule') ? endSettling() : null;
   // While a reply is running, the message waits in the queue and goes out when the turn ends.
   if (S.runId && !ending) {
     remember(text); S.hist = null; S.cleared = null; S.lastTyped = { text: '', att: [] };
@@ -5527,6 +5544,11 @@ function renderWakes() {
   row.classList.toggle('on', S.wakes.length > 0);
   const now = Date.now();
   row.innerHTML = S.wakes.map(w => {
+    // A job the agent scheduled in its CLI (CronCreate, /loop): Cancel asks the agent to delete it.
+    if (w.kind === 'schedule') {
+      const when = [w.human, w.due ? `next at ${clockTime(w.due)} ${GL.dot} in ${span(w.due - now)}` : ''].filter(Boolean).join(` ${GL.dot} `);
+      return `<div class="witem" data-w="${esc(w.id)}">${icon('clock', 'i wic')}<span class="wt" title="${esc(w.prompt || '')}"><b>Scheduled:</b> ${esc(w.reason)}</span><span class="wd" title="${esc(w.cron || '')}">${esc(when)}</span><button class="qb" data-wcancel="1" title="Cancel: asks the agent to delete this scheduled task">${icon('x')}</button></div>`;
+    }
     const chips = runChip(PWait.ghRun(w.command || w.reason), (w.startedAt || w.at || Date.now()) - 600000), many = chips.split('data-ghrun=').length > 2;
     const detail = w.kind === 'timer' ? `wakes at ${clockTime(w.due)} ${GL.dot} in ${span(w.due - now)}` : w.kind === 'terminal' ? `running in the terminal for ${span(now - w.startedAt)}` : `running for ${span(now - w.startedAt)} ${GL.dot} checks in every ${span(w.checkInMs || 60000)} ${GL.dot} gives up at ${clockTime(w.timeoutAt)}`;
     return `<div class="witem${many ? ' multi' : ''}" data-w="${esc(w.id)}">${w.kind === 'timer' ? icon('clock', 'i wic') : spinHtml()}<span class="wt"><b>Waiting:</b> ${esc(w.reason)}</span><span class="wd" title="${esc(w.command || '')}">${w.command ? `<code>${esc(w.command.split('\n')[0].slice(0, 60))}</code> ${GL.dot} ` : ''}${esc(detail)}</span>${many ? '' : chips}<button class="qb" data-wcancel="1" title="Cancel: the session is not woken for this">${icon('x')}</button>${many ? `<div class="wruns">${chips}</div>` : ''}</div>`;
@@ -5539,7 +5561,7 @@ async function loadWakes() {
 }
 $('#wakeRow')?.addEventListener('click', async e => {
   const b = e.target.closest('[data-wcancel]'); if (!b) return;
-  try { await postJSON(`/api/wakes/${b.closest('[data-w]').dataset.w}/cancel`, {}); } catch (err) { toast(err.message); }
+  try { const r = await postJSON(`/api/wakes/${b.closest('[data-w]').dataset.w}/cancel`, {}); if (r?.asked) toast('Asked the agent to cancel it'); } catch (err) { toast(err.message); }
   loadWakes(); loadSessions();
 });
 setInterval(() => { if (S.wakes.length && !document.hidden) renderWakes(); }, 5000);

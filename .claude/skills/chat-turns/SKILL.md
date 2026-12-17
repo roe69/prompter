@@ -29,6 +29,7 @@ One CLI process per turn, detached, its output tailed from files; the window rep
   Never grep `runs/*` with a glob: reading the `.fifo` blocks (and can take the turn's input); name `.out` files.
 - `src/server/providers/claude/stream.js`: CLI stream-json lines to UI events (its header lists them).
   `src/server/providers/claude/args.js` and `src/server/providers/claude/index.js`: the command line, `buildTurn`.
+- Scheduled jobs (CronCreate, ScheduleWakeup/`/loop`) live only in the CLI process: `scheduleEvent` in `stream.js` (tool result's `tool_use_result` {id, humanSchedule, recurring, nextFireAt}; a due job is a `command_lifecycle` line, `wakeup_source: schedule_wakeup`, `command_uuid` = the transcript's user uuid, no user line in the stream) -> `onSchedule` in `runs.js` (`run.schedules`; counted like background work in `settleLive`/`waiting`/`endIfIdle`, so the pipe stays open) -> `/api/wakes` and the sidebar (`schedList`, `s.idleSched` keeps `atWork` false in `app.js`); Cancel pushes a message asking the agent to CronDelete (`cancelSchedule`). Next times: `src/server/cron.js`. Tests: `test/schedules.test.js`.
 - `src/server/queue.js` (messages typed while a reply runs), `src/server/wakes.js` (wake-ups),
   `src/server/autocompact.js`, `src/server/shellAgents.js` (agent CLIs a command started).
 - `src/web/app.js`: `attachRun` holds the switch over every event type; sections "waiting on background work",

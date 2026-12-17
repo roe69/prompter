@@ -426,11 +426,15 @@ function createRouter(ctx) {
     turnOpts.set(runId, opts);
     for (const k of [...turnOpts.keys()].slice(0, Math.max(0, turnOpts.size - 200))) turnOpts.delete(k);
   }
+  // A turn kept open only for its scheduled jobs (runs.js onSchedule) is idle as far as the chat goes.
+  const onlySched = sid => { const cur = activeBySession.get(sid); return !!(cur && typeof runs.onlyScheduled === 'function' && runs.onlyScheduled(cur)); };
+  const schedList = sid => (typeof runs.schedules === 'function' ? runs.schedules(sid) : []).map(j => ({ id: `sched:${j.runId}:${j.id}`, kind: 'schedule', sessionId: sid, reason: j.reason || j.prompt.split('\n')[0].slice(0, 200), prompt: j.prompt, human: j.human, cron: j.cron, recurring: j.recurring, due: j.next, at: j.at }));
+  if (typeof runs.onSchedule === 'function') runs.onSchedule(ev => { if (mcp && mcp.ui) mcp.ui.emit({ type: 'wake', sessionId: ev.sessionId }); });
   const wakes = createWakes({
     file: dataDir ? path.join(dataDir, 'wakes.json') : null,
     resolveSession: (sid, runId) => sid || (runId && runs.sessionOf ? runs.sessionOf(runId) : null),
     // A check-in only while the session has nothing going on: no reply running, nothing queued.
-    canCheckIn: sid => !activeBySession.has(sid) && !queue.list(sid).length,
+    canCheckIn: sid => (!activeBySession.has(sid) || onlySched(sid)) && !queue.list(sid).length,
     changed: ev => { if (mcp && mcp.ui) mcp.ui.emit({ type: 'wake', ...ev }); },
     // Like a message the user queued: sent now when the session is idle, else after its reply.
     async deliver(w, text) {
@@ -745,9 +749,12 @@ function createRouter(ctx) {
     if (req.method === 'GET' && p === '/api/wakes') {
       const sid = url.searchParams.get('session');
       if (!sid || !validSessionId(sid)) return json(res, 400, { error: 'session required' });
-      return json(res, 200, { wakes: wakes.list(sid), now: Date.now() });
+      return json(res, 200, { wakes: [...wakes.list(sid), ...schedList(sid)], now: Date.now() });
     }
     if (req.method === 'POST' && seg[2] === 'wakes' && seg[3] && seg[4] === 'cancel' && !seg[5]) {
+      // A CLI's scheduled job: only its agent can delete it, so it is asked to.
+      const sm = /^sched:([^:]+):(.+)$/.exec(seg[3]);
+      if (sm) return runs.cancelSchedule(sm[1], sm[2]) ? json(res, 200, { ok: true, asked: true }) : json(res, 404, { error: 'that scheduled job is gone, or its turn cannot take a message now' });
       return wakes.cancel(seg[3]) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'that wake-up is gone (it fired or was cancelled)' });
     }
     // Prompter's instruction sets (./instructions): the list for the picker, one set's text for the viewer.
@@ -1138,7 +1145,7 @@ function createRouter(ctx) {
       if (enabledList().length > 1) list = list.sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).slice(0, limit);
       // Favourites stay until you remove them (they used to expire as "pins").
       const quiet = store.state.quiet || {}, pins = new Set(store.state.pins), tops = new Set(store.state.tops), arch = new Set(store.state.archived);
-      for (const s of list) { s.running = activeBySession.get(s.id) || null; s.asking = !!(s.running && runs.asking && runs.asking(s.running)); s.queued = queue.list(s.id).length; s.waiting = wakes.count(s.id); if (s.waiting) s.wake = wakes.next(s.id); s.pinned = pins.has(s.id); if (s.pinned) s.pinnedAt = store.state.pinnedAt[s.id] || null; s.top = tops.has(s.id); if (s.top) s.topAt = store.state.topAt[s.id] || null; s.archived = arch.has(s.id); const qt = quiet[s.id], qs = s.running && quietStart.get(s.running); if (qs && qs.from) s.quiet = { from: qs.from, apiAt: qs.apiAt, running: true }; else if (Array.isArray(qt) && s.mtime <= qt[1] + 3000) s.quiet = { from: qt[0], to: qt[1], ...(qt.length > 2 ? { apiAt: qt[2] } : {}) }; }
+      for (const s of list) { s.running = activeBySession.get(s.id) || null; s.asking = !!(s.running && runs.asking && runs.asking(s.running)); s.queued = queue.list(s.id).length; s.waiting = wakes.count(s.id); if (s.waiting) s.wake = wakes.next(s.id); if (s.running) { const js = schedList(s.id); if (js.length) { s.waiting += js.length; s.scheduled = js.length; if (!s.wake) { const j = js.filter(x => x.due).sort((a, b) => a.due - b.due)[0] || js[0]; s.wake = { kind: 'schedule', reason: j.reason, due: j.due, human: j.human }; } if (onlySched(s.id)) s.idleSched = true; } } s.pinned = pins.has(s.id); if (s.pinned) s.pinnedAt = store.state.pinnedAt[s.id] || null; s.top = tops.has(s.id); if (s.top) s.topAt = store.state.topAt[s.id] || null; s.archived = arch.has(s.id); const qt = quiet[s.id], qs = s.running && quietStart.get(s.running); if (qs && qs.from) s.quiet = { from: qs.from, apiAt: qs.apiAt, running: true }; else if (Array.isArray(qt) && s.mtime <= qt[1] + 3000) s.quiet = { from: qt[0], to: qt[1], ...(qt.length > 2 ? { apiAt: qt[2] } : {}) }; }
       for (const s of list) { const par = parentOfSession(s.id, s.running); if (par) s.parent = par; s.external = !s.running && !!shellAgents.running(s.id); }
       return json(res, 200, list);
     }

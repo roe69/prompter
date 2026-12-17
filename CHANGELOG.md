@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- Tasks a Claude agent schedules (CronCreate, /loop) now run: the chat keeps them alive instead of ending them with the reply, lists them above the message box with the next run time and a Cancel button, and shows a clock in the sidebar.
+
 ## [0.1.55]
 
 ### Added
