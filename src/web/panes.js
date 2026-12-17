@@ -383,7 +383,12 @@
     renderBrowser();
     syncBrowserView();
   }
-  const toggleBrowser = () => (browserOpen() ? hideBrowser() : showBrowser());
+  // The Git and Code views hide the browser (app.css): there the button goes back to the chat with it shown.
+  const offChat = () => document.body.classList.contains('gitmode') || document.body.classList.contains('codemode');
+  const toggleBrowser = () => {
+    if (offChat() && typeof GIT !== 'undefined') { GIT.setMode('prompt'); return showBrowser(); }
+    return browserOpen() ? hideBrowser() : showBrowser();
+  };
   // Each chat has its own tabs: tell the pane which chat is open (see electron/browserPane.js).
   // The pane follows the chat: open for one that has tabs, hidden for a new chat or one without.
   // `from`: that scope's tabs move to `id` (a new chat got its session id); the pane stays as it is.
