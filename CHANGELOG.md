@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- A browser tab playing sound shows a speaker: click it to mute or unmute. The tab menu can also mute the other tabs or unmute them all.
+
 ## [0.1.58]
 
 ### Fixed

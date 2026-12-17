@@ -177,11 +177,11 @@
   // release on the same part of the same tab count as the click.
   function tabClicks(strip, act) {
     let down = null;
-    const at = e => { const el = e.target.closest('.ptab'); return el ? { id: el.dataset.id, x: !!e.target.closest('[data-x]') } : null; };
+    const at = e => { const el = e.target.closest('.ptab'); return el ? { id: el.dataset.id, x: e.target.closest('[data-x]') ? 'x' : e.target.closest('[data-a]') ? 'a' : '' } : null; };
     strip.addEventListener('mousedown', e => { down = e.button === 0 ? at(e) : null; });
     strip.addEventListener('mouseup', e => {
       const d = down, u = e.button === 0 ? at(e) : null; down = null;
-      if (d && u && d.id === u.id && d.x === u.x) act(u.id, u.x);
+      if (d && u && d.id === u.id && d.x === u.x) act(u.id, u.x === 'x', u.x);
     });
   }
   tabClicks($('#dockTabs'), (id, x) => {
@@ -353,7 +353,7 @@
     const html = B.tabs.map(t => {
       let label = t.title || '';
       if (!label) { try { label = new URL(t.url).host || t.url; } catch { label = t.url || 'New tab'; } }
-      return `<div class="ptab ${t.id === B.activeId ? 'on' : ''}" data-id="${t.id}" title="${esc(t.url || '')}">${t.loading ? spinHtml() : ''}<span class="pt">${esc(label || 'New tab')}</span><span class="px" data-x="1" title="Close tab">${GL.cross}</span></div>`;
+      return `<div class="ptab ${t.id === B.activeId ? 'on' : ''}" data-id="${t.id}" title="${esc(t.url || '')}">${t.loading ? spinHtml() : ''}${t.audible || t.muted ? `<span class="pa${t.muted ? ' off' : ''}" data-a="1" title="${t.muted ? 'Unmute tab' : 'Mute tab'}">${icon(t.muted ? 'volumeOff' : 'volume')}</span>` : ''}<span class="pt">${esc(label || 'New tab')}</span><span class="px" data-x="1" title="Close tab">${GL.cross}</span></div>`;
     }).join('');
     if (html !== B.html) $('#browserTabs').innerHTML = B.html = html;
     const a = activeBrowserTab();
@@ -447,7 +447,11 @@
     $('#browserNew').onclick = () => bridge.browser.open('about:blank').then(() => $('#browserUrl').focus());
     $('#browserClose').onclick = () => hideBrowser();
     $('#browserToggle').onclick = toggleBrowser;
-    tabClicks($('#browserTabs'), (id, x) => { if (x) bridge.browser.close(id); else bridge.browser.select(id); });
+    tabClicks($('#browserTabs'), (id, x, part) => {
+      if (x) return bridge.browser.close(id);
+      if (part === 'a') { const t = B.tabs.find(k => k.id === id); if (t) bridge.browser.setMuted(id, !t.muted); return; }
+      bridge.browser.select(id);
+    });
     $('#browserTabs').addEventListener('auxclick', e => { const el = e.target.closest('.ptab'); if (el && e.button === 1) bridge.browser.close(el.dataset.id); });
 
     new ResizeObserver(() => syncBrowserView()).observe(browserHost);

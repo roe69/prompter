@@ -161,7 +161,9 @@ an **Install** button there (see [Installing tools](#installing-tools)).
   It runs in the terminal pane and the agent gets the output.
 - **Browser pane** (Ctrl+Shift+B): open your local dev server next to the
   chat. Press **F5** in the page or address bar to reload the active tab.
-  Pages run sandboxed in their own profile.
+  Pages run sandboxed in their own profile. A tab playing sound shows a
+  speaker: click it to mute or unmute. Right-click a tab to mute it, mute
+  the other tabs or unmute them all.
 - **Built-in MCP server**: the agent can open, read and screenshot pages in the
   browser pane, run commands in a terminal you can watch and send you a
   notification. Turn it off in Settings. See [docs/MCP.md](MCP.md).

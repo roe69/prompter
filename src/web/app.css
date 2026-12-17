@@ -762,6 +762,10 @@ body.resizing.rh { cursor: row-resize; } body.resizing.rv { cursor: col-resize; 
 .ptab .px { width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--muted); font-size: 13px; }
 .ptab .px:hover { background: var(--active); color: var(--text); }
 .ptab .spin { width: 10px; height: 10px; }
+.ptab .pa { width: 20px; height: 20px; margin: 0 -4px 0 -5px; display: inline-grid; place-items: center; flex: none; border-radius: 5px; color: var(--muted); }
+.ptab .pa:hover { background: var(--active); color: var(--text); }
+.ptab .pa.off { color: var(--text2); }
+.ptab .pa svg { width: 14px; height: 14px; }
 .ptab.dead .pt { text-decoration: line-through; color: var(--muted); }
 
 #dock { display: none; flex-direction: column; height: var(--dockH, 260px); min-height: 90px; max-height: 80vh; background: var(--term-bg); }

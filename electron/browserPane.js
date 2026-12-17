@@ -130,7 +130,7 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
     // The window lists only the open chat's tabs: another chat's page changing its title or
     // sound says nothing to it (that chat reads its tabs afresh when it is opened).
     const mine = () => { if (t.scope === scope) push(); };
-    for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-fail-load']) wc.on(ev, mine);
+    for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-fail-load', 'audio-state-changed']) wc.on(ev, mine);
     // Popups and target=_blank links become new tabs in the pane (web URLs only).
     // Electron has no popup blocker, so cap the tab count: a page looping on window.open must
     // not be able to exhaust memory.
