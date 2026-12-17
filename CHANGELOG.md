@@ -4,6 +4,8 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.58]
+
 ### Fixed
 
 - Browser tabs of another chat no longer play sound: only the open chat's tabs are heard.
@@ -913,7 +915,8 @@ First release of Prompter, a desktop front end for coding-agent CLIs. It grew ou
 - Routes answer HTTP 501 when the active provider lacks an optional member; child processes don't inherit an AppImage's own `PATH` / `LD_LIBRARY_PATH` entries.
 - Docs: README, CONTRIBUTING (with a provider skeleton), architecture and provider references, issue and PR templates.
 
-[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.57...HEAD
+[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.58...HEAD
+[0.1.58]: https://github.com/roe69/prompter/compare/v0.1.57...v0.1.58
 [0.1.57]: https://github.com/roe69/prompter/compare/v0.1.56...v0.1.57
 [0.1.56]: https://github.com/roe69/prompter/compare/v0.1.55...v0.1.56
 [0.1.55]: https://github.com/roe69/prompter/compare/v0.1.54...v0.1.55
