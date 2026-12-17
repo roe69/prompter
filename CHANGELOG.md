@@ -4,12 +4,15 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.55]
+
 ### Added
 
 - Settings, Updates: choose how often Prompter checks for updates (15 minutes to a day), or Never.
 
 ### Fixed
 
+- The waiting line shows every run the agent watches instead of hiding some behind "+N".
 - On Windows, installing Codex CLI, Gemini CLI or Claude Code with npm now works when PowerShell blocks `npm.ps1`.
 
 ## [0.1.54]
@@ -890,7 +893,8 @@ First release of Prompter, a desktop front end for coding-agent CLIs. It grew ou
 - Routes answer HTTP 501 when the active provider lacks an optional member; child processes don't inherit an AppImage's own `PATH` / `LD_LIBRARY_PATH` entries.
 - Docs: README, CONTRIBUTING (with a provider skeleton), architecture and provider references, issue and PR templates.
 
-[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.54...HEAD
+[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.55...HEAD
+[0.1.55]: https://github.com/roe69/prompter/compare/v0.1.54...v0.1.55
 [0.1.54]: https://github.com/roe69/prompter/compare/v0.1.53...v0.1.54
 [0.1.53]: https://github.com/roe69/prompter/compare/v0.1.52...v0.1.53
 [0.1.52]: https://github.com/roe69/prompter/compare/v0.1.51...v0.1.52
