@@ -113,4 +113,5 @@ Sign-ins of the CLI providers stay inside those CLIs; Prompter never reads
 their credentials.
 
 ### Is it free?
-Yes. MIT licensed and open source.
+Yes. Open source under MIT with attribution: anything built on it must show a
+visible link back to https://github.com/roe69/prompter.

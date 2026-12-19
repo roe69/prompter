@@ -4,7 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/roe69/prompter/total?label=downloads&logo=github&color=D4A017)](https://github.com/roe69/prompter/releases)
 [![GitHub stars](https://img.shields.io/github/stars/roe69/prompter?style=flat&logo=github&color=D4A017)](https://github.com/roe69/prompter/stargazers)
 [![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)](#download)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: MIT with attribution](https://img.shields.io/badge/license-MIT_with_attribution-blue)](LICENSE)
 
 **One desktop app for your coding agents, your code and Git.**
 Prompter is a window onto the agent CLIs you already use: Claude Code, Codex
@@ -158,4 +158,5 @@ Like Prompter? A star helps other people find it.
 
 ## License
 
-[MIT](LICENSE)
+MIT with attribution, see [LICENSE](LICENSE): anything built on this code, including an improved or modified
+version, must show a visible link back to https://github.com/roe69/prompter.
