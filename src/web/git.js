@@ -44,6 +44,8 @@ const GIT = (() => {
   // A fetch, pull or push in flight, per repository (path -> 'Pushing...'): it goes on, and is shown
   // as such, whichever repository is on screen.
   const busy = new Map();
+  // The repository kept ready while the chat is on screen (prime(), below).
+  let primed = null;
   function swapRepo(from, to) {
     const prevId = G.identity;
     if (from) {
@@ -248,7 +250,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
       if (!G.loaded) loadRepos(); else { renderSide(); render(); refreshRepo(); }
       loadAccounts();
     } else if (G.mode === 'prompt') document.title = S.meta?.title ? `${S.meta.title} ${GL.dot} Prompter` : 'Prompter';
-    syncGitBtn(); syncWatch(); ws()?.sync();
+    syncGitBtn(); prime(); syncWatch(); ws()?.sync();
     requestAnimationFrame(() => { S.doFit && S.doFit(); });
   }
   const ws = () => (typeof WS !== 'undefined' && WS) || null;
@@ -566,10 +568,12 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
    */
   async function refreshRepo({ quiet = false, cached = false, diff = true, warm = null } = {}) {
     const repo = G.repo;
-    if (!repo || !gitOn()) return;
+    if (!repo || !(gitOn() || repo === primed)) return;
     if (quiet && statusInflight === repo) return;
     statusInflight = repo;
     const t0 = performance.now();
+    // The history does not wait for the status (a big tree takes seconds); reloaded after it if the branch moved.
+    if ((G.tab === 'history' || !gitOn()) && (!G.hist.commits.length || G.hist.stale)) loadHistory();
     try {
       let s = warm ? await warm.catch(() => null) : null;
       if (!s) s = await api('status', { repo, since: G.status?.stale ? null : G.status?.sig });
@@ -580,12 +584,12 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
       else applyStatus(s);
     } catch (e) {
       if (G.repo === repo && !G.status) { const r = $('#gRight'); if (r && G.tab === 'changes') r.innerHTML = ''; }
-      if (!quiet && !cached) { main.querySelector('#gLeft') && ($('#gLeft').innerHTML = `<div class="errbox">${esc(e.message)}</div>`); fail(e); }
+      if (!quiet && !cached && gitOn()) { main.querySelector('#gLeft') && ($('#gLeft').innerHTML = `<div class="errbox">${esc(e.message)}</div>`); fail(e); }
     }
     finally { if (statusInflight === repo) statusInflight = null; statusEnd = performance.now(); }
     if (G.repo !== repo) return;
     if (!G.identity) loadIdentity();
-    if (G.tab === 'history' && (!G.hist.commits.length || G.hist.stale)) loadHistory();
+    if ((G.tab === 'history' || !gitOn()) && (!G.hist.commits.length || G.hist.stale)) loadHistory();
     if (G.tab === 'actions' && (!G.runs.list || G.runs.stale)) loadRuns();
   }
   function applyStatus(s) {
@@ -1220,7 +1224,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
       if (h.sel && h.sel !== h.pinned && !h.commits.some(c => c.sha === h.sel)) { h.sel = null; h.info = null; h.file = null; h.diff = null; }
       if (!h.sel && h.commits.length) selectCommit(h.commits[0].sha, true);
       h.error = null;
-    } catch (e) { h.error = e.message; if (G.repo === repo) fail(e); }
+    } catch (e) { h.error = e.message; if (G.repo === repo && gitOn()) fail(e); }
     finally { h.loading = false; }
     if (G.repo !== repo || G.hist !== h) return;
     renderHistory();
@@ -1553,7 +1557,29 @@ CM.register('git-modeseg', { priority: 50, match: t => t.closest('.viewtogs'), l
   }
   setInterval(() => {
     if (S.cwd !== lastCwd || lastSig !== openSig()) { lastCwd = S.cwd; syncGitBtn(); }
+    prime();
   }, 800);
+
+  // While the chat is on screen, the repository the Git button would open is kept ready: watched,
+  // its status, history and diff loaded and drawn, so switching to the Git view shows it at once.
+  function primeTarget() {
+    if (window.SPLIT || gitOn() || document.hidden || ws()?.state.global || !G.repos.length) return null;
+    const known = p => (p && G.repos.some(r => r.path === p) ? p : null);
+    const t = ws()?.gitTarget();
+    if (t) return known(t);
+    if (!S.current) return null;
+    return known((repoForCwd(S.cwd) || sessionRepos()[0])?.path);
+  }
+  function prime() {
+    const p = primeTarget();
+    if (p === primed) return;
+    primed = p; syncWatch();
+    if (!p) return;
+    if (!G.loaded) loadRepos();
+    if (p !== G.repo) { swapRepo(G.repo, p); if (!G.status) seedLast(p); G.repo = p; store.set('prompter.git.repo', p); loadIdentity(); }
+    else if (!G.identity) loadIdentity();
+    refreshRepo({ quiet: true });
+  }
 
   // ================================================================ refresh
   // Live changes: while the Git view is open and the window visible, the back end watches the
@@ -1562,7 +1588,7 @@ CM.register('git-modeseg', { priority: 50, match: t => t.closest('.viewtogs'), l
   // watched in the Prompting view, for other repositories, or while the window is hidden.
   let watch = null, watchFor = null, watchOk = false;
   function syncWatch() {
-    const want = gitOn() && G.repo && !document.hidden ? G.repo : null;
+    const want = !document.hidden ? (gitOn() ? G.repo : primed) || null : null;
     if (want === watchFor) return;
     if (watch) { watch.close(); watch = null; }
     watchFor = want; watchOk = false;
@@ -1583,27 +1609,27 @@ CM.register('git-modeseg', { priority: 50, match: t => t.closest('.viewtogs'), l
   // the next one waits twice as long as the last took (at most 5 s).
   async function applyWatch() {
     ev.timer = 0;
-    const wait = statusInflight ? 100 : statusEnd + Math.min(5000, statusMs * 2) - performance.now();
+    const wait = statusInflight ? 100 : statusEnd + Math.max(gitOn() ? 0 : 2000, Math.min(5000, statusMs * 2)) - performance.now();
     if (wait > 0) { ev.timer = setTimeout(applyWatch, wait); return; }
     const kinds = ev.kinds, paths = [...ev.paths], all = ev.all;
     ev.kinds = new Set(); ev.paths = new Set(); ev.all = false;
-    if (!gitOn() || !G.repo) return;
+    if (!G.repo || !(gitOn() || G.repo === primed)) return;
     const sel = G.sel;
     const touchesSel = all || kinds.has('index') || kinds.has('refs') || (!!sel && paths.some(p => p === sel || sel.startsWith(p + '/')));
     await refreshRepo({ quiet: true, diff: touchesSel });
     if (kinds.has('refs') || kinds.has('state')) {
       G.branches = null; G.prs = null;
-      if (G.tab === 'history') loadHistory(); else G.hist.stale = true;
+      if (G.tab === 'history' || !gitOn()) loadHistory(); else G.hist.stale = true;
       if (G.tab === 'actions') G.runs.stale = true;
     }
   }
-  document.addEventListener('visibilitychange', () => { syncWatch(); if (!document.hidden && gitOn() && G.repo) refreshRepo({ quiet: true }); });
+  document.addEventListener('visibilitychange', () => { prime(); syncWatch(); if (!document.hidden && gitOn() && G.repo) refreshRepo({ quiet: true }); });
   window.addEventListener('focus', () => { if (gitOn() && G.repo && !watchOk) refreshRepo({ quiet: true }); });
   // Polling is only the fallback: every 60 s while the watch works, else every 6 s (less often
   // when status is slow: a 1 s status is polled every 10 s).
   (function poll() {
     setTimeout(async () => {
-      if (gitOn() && G.repo && !document.hidden && !busy.has(G.repo)) await refreshRepo({ quiet: true }).catch(() => {});
+      if (G.repo && (gitOn() || G.repo === primed) && !document.hidden && !busy.has(G.repo)) await refreshRepo({ quiet: true }).catch(() => {});
       poll();
     }, watchOk ? 60000 : Math.min(60000, Math.max(6000, statusMs * 10)));
   })();

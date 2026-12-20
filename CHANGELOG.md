@@ -7,6 +7,7 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 ### Changed
 
 - Licence: MIT with attribution. Anything built on Prompter, including a modified version, must show a visible link back to https://github.com/roe69/prompter.
+- The Git view opens instantly from a chat: the chat's repository is kept loaded in the background (changes, history, push button), and history no longer waits for the status.
 
 ### Added
 
