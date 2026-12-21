@@ -4,6 +4,8 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.61]
+
 ### Fixed
 
 - A `/compact` sent while a reply runs no longer shows "Sending at the next step" through the whole compaction.
@@ -940,7 +942,8 @@ First release of Prompter, a desktop front end for coding-agent CLIs. It grew ou
 - Routes answer HTTP 501 when the active provider lacks an optional member; child processes don't inherit an AppImage's own `PATH` / `LD_LIBRARY_PATH` entries.
 - Docs: README, CONTRIBUTING (with a provider skeleton), architecture and provider references, issue and PR templates.
 
-[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.60...HEAD
+[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.61...HEAD
+[0.1.61]: https://github.com/roe69/prompter/compare/v0.1.60...v0.1.61
 [0.1.60]: https://github.com/roe69/prompter/compare/v0.1.59...v0.1.60
 [0.1.59]: https://github.com/roe69/prompter/compare/v0.1.58...v0.1.59
 [0.1.58]: https://github.com/roe69/prompter/compare/v0.1.57...v0.1.58
