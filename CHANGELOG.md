@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a chat whose reply is running no longer flickers: the chat shows once, as it is, instead of empty boxes, a jump and a status line stepping through old steps.
+
 ## [0.1.59]
 
 ### Changed

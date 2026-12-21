@@ -607,6 +607,8 @@ body.home #composer .wrap { max-width: calc(900px + 2 * var(--gutter)); }
    and every frame of a reply being written walked them all). Its height is remembered once it has
    been drawn; until then it counts as 160px, so the scrollbar is an estimate in a chat just opened. */
 #thread > .msg, #thread > .compactsum { content-visibility: auto; contain-intrinsic-block-size: auto 160px; }
+#thread > .drawn { content-visibility: visible; } /* the end of a chat just opened (drawEnd) */
+body.replaying #thread, body.replaying #agentRow { visibility: hidden; } /* until a running reply's replay is through (replayShade) */
 #composer { padding-top: 6px; }
 
 /* both bubbles */

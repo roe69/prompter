@@ -87,6 +87,7 @@ Plain JS and CSS, no build step, served to the window from `src/web/`.
   screen's rate for hours: drive it from a timer instead (`flashTick` in `app.js`, 20 a second, off when hidden).
 - `#thread > .msg` has `content-visibility: auto` (off-screen messages are not laid out or painted): nothing inside a
   message may be drawn outside its box (it is clipped), and popups stay top-level elements.
+- Trap: a message not drawn yet counts as 160px, so a chat just opened showed empty boxes for a frame and then jumped: `drawEnd` in `app.js` draws the end in full (`.drawn`). A running reply's replay spans several frames: `replayShade` hides `#thread`/`#agentRow` (`body.replaying`) until `replayed`. Drawing history (`S.renderTarget`) must not touch live state (`setWork` returns).
 - UI text is plain and short; the docs that describe a changed feature (`README.md`, `docs/GUIDE.md`) and
   `CHANGELOG.md` under Unreleased change with it.
 

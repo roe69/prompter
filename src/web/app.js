@@ -2874,7 +2874,8 @@ function spinnerVerb(runId) {
 }
 // While a run's earlier events are replayed (a session opened again) the label is only kept:
 // the line shows where the replay ended up.
-function setWork(label) { if (S.work === label) return; S.work = label; if (!S.replaying) renderWork(); }
+// History being drawn (renderOlder) is not what the agent does now: it leaves the status line alone.
+function setWork(label) { if (S.work === label || S.renderTarget) return; S.work = label; if (!S.replaying) renderWork(); }
 // A command that sleeps first ("sleep 580; ssh ...") is the agent waiting, and the command says
 // for how long: the status line counts that down. S.sleeps: tool call id -> when its sleep is over.
 // A tool call about a workflow run (a command that watches or reads one, a GitHub MCP tool, a
@@ -3510,6 +3511,7 @@ async function openSession(id) {
   fallbackOf(old ? old.scan.concat(msgs) : msgs);
   S.ext = { id, keys: new Set(extKeys(msgs)), live: !!data.external };
   for (const m of msgs) addMessage(m);
+  drawEnd();
   // When the part drawn here begins. A running reply's earlier events that are older belong to the
   // history above it, which renderOlder draws: the replay leaves them out (attachRun).
   S.tailAt = old ? Date.parse((msgs.find(m => m.ts) || {}).ts || '') || 0 : 0;
@@ -3610,6 +3612,18 @@ function renderOlder(id, old) {
     m.scrollTop = S.stick ? m.scrollHeight : m.scrollHeight - fromBottom;
   };
   more();
+}
+// A message not drawn yet counts as 160px (content-visibility): a chat just opened would show
+// empty boxes at its end for a frame, then jump as they fill. The messages that fill the screen
+// from the end are drawn in full at once; two frames later they are normal again (measured by then).
+function drawEnd() {
+  const want = $('#msgs').clientHeight * 1.5, els = [];
+  let h = 0;
+  for (let e = $('#thread').lastElementChild; e && h < want; e = e.previousElementSibling) {
+    if (e.matches('.msg, .compactsum')) { e.classList.add('drawn'); els.push(e); }
+    h += e.offsetHeight;
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => els.forEach(e => e.classList.remove('drawn'))));
 }
 function newSession(cwd) {
   saveDraft(); stashRunOpts();
@@ -5175,7 +5189,7 @@ function setBusy(b) {
 // The browser pane shows the tabs of the chat that is open (not in a split view's inner panes,
 // which share the window's one pane).
 function browserScope(id, from) { if (!SPLIT && window.Panes && Panes.browser.scope) Panes.browser.scope(id, from); if (!SPLIT && window.Panes && Panes.dock.scope) Panes.dock.scope(id, from); }
-function closeStream() { if (S.es) { S.es.close(); S.es = null; } S.runId = null; S.turnRuns = new Map(); S.bg = new Map(); S.tasks.clear(); renderTasks(); S.pushing = []; }
+function closeStream() { replayShade(false); if (S.es) { S.es.close(); S.es = null; } S.runId = null; S.turnRuns = new Map(); S.bg = new Map(); S.tasks.clear(); renderTasks(); S.pushing = []; }
 // The running turn takes the mode the chat shows (S.runMode: what its CLI last reported).
 function syncRunMode(runId) {
   const want = curPerm();
@@ -5183,8 +5197,15 @@ function syncRunMode(runId) {
   S.modeSynced = runId + want;
   postJSON(`/api/run/${runId}/mode`, { mode: want }).catch(() => {});
 }
+// A running reply opened: its replay arrives over a few frames (status line, agent rows, steps).
+// The chat stays hidden until it is through, so it shows once, as it is, instead of in stages.
+function replayShade(on) {
+  clearTimeout(S.shadeTimer);
+  document.body.classList.toggle('replaying', on);
+  if (on) S.shadeTimer = setTimeout(() => replayShade(false), 1500); // never hidden for long
+}
 function attachRun(runId, fromHistory) {
-  closeStream(); setSuggestion(null);
+  closeStream(); setSuggestion(null); if (fromHistory) replayShade(true);
   S.runId = runId; S.replaying = !!fromHistory; S.live = null; S.settling = false; settled(false); S.perms = new Map(); S.streamTools = []; S.cardWait = []; S.runMode = null;
   S.bg = new Map(); S.bgCount = 0; S.sleeps = new Map(); S.turnRuns = new Map(); S.turnAt = 0; S.waiting = null; S.afterResult = false; clearTimeout(S.waitTimer);
   setBusy(true); S.verb = spinnerVerb(runId); S.phased = false; S.lastAt = 0; S.mainDone = false; S.pushing = []; showWorking();
@@ -5198,7 +5219,7 @@ function attachRun(runId, fromHistory) {
     switch (ev.type) {
       // The run's earlier events are through: the timer counts from when the run (or the part
       // of it after a wait) really started, not from when this page opened it.
-      case 'replayed': { bootMark('replayed'); syncRunMode(runId); S.replaying = false; surfaceCards(); const w = $('#working'); if (w && w !== thread().lastElementChild) thread().appendChild(w); } renderQueue(); if (!S.phased && ev.startedAt) S.startedAt = ev.startedAt; if (S.waiting) showWaiting(); else renderWork(); renderTasks(); settle(runId); scrollDown(); return;
+      case 'replayed': { bootMark('replayed'); replayShade(false); syncRunMode(runId); S.replaying = false; surfaceCards(); const w = $('#working'); if (w && w !== thread().lastElementChild) thread().appendChild(w); } renderQueue(); if (!S.phased && ev.startedAt) S.startedAt = ev.startedAt; if (S.waiting) showWaiting(); else renderWork(); renderTasks(); settle(runId); scrollDown(); return;
       case 'init':
         S.runModel = ev.model; S.replyModel = null; if (ev.permissionMode) S.runMode = ev.permissionMode;
         // A turn Prompter started by itself (a queued message, a wake-up) may run in another mode
@@ -5278,7 +5299,7 @@ function attachRun(runId, fromHistory) {
       }
       case 'error': if (S.stopIntent) return; thread().insertAdjacentHTML('beforeend', errBoxHtml(ev.text)); scrollDown(); checkModelError(ev.text); return;
       case 'end':
-        es.close(); S.es = null; S.runId = null; S.replaying = false; S.live = null; S.settling = false;
+        replayShade(false); es.close(); S.es = null; S.runId = null; S.replaying = false; S.live = null; S.settling = false;
         S.stopIntent = null; S.waiting = null; S.afterResult = false; clearTimeout(S.waitTimer); S.bg = new Map(); S.sleeps = new Map(); S.turnRuns = new Map(); S.tasks.clear(); renderTasks(); S.pushing = []; renderQueue();
         $$('#thread .pending').forEach(p => p.remove()); $$('#thread .caret').forEach(c => c.classList.remove('caret'));
         setBusy(false); closeAssistant();
@@ -5294,7 +5315,7 @@ function attachRun(runId, fromHistory) {
         return;
     }
   };
-  es.onerror = () => { if (S.es === es && es.readyState === openStream.CLOSED) { S.es = null; S.runId = null; setBusy(false); } };
+  es.onerror = () => { if (S.es === es && es.readyState === openStream.CLOSED) { S.es = null; S.runId = null; replayShade(false); setBusy(false); } };
 }
 // ---------- a sent message shows in the sidebar at once ----------
 // The list comes from the server (/api/sessions) every 5 s and when a turn ends, so a message sent
