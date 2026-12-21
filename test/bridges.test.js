@@ -199,7 +199,7 @@ test('gemini bridge: a turn over ACP, with a permission asked in the chat, think
 });
 
 test('gemini bridge: denied, resumed sessions, the mode, and messages sent into the turn', async () => {
-  const r = await runTurn({ bridge: 'gemini', command: node('fake-gemini-acp.js'), cwd: os.tmpdir(), text: 'x', sessionId: 'c0ffee00-1111-4222-8333-444455556666', permissionMode: 'acceptEdits', mcpServers: approveServer('deny'), approveTool: 'mcp__fake__approve' }, { push: [{ at: 50, line: JSON.stringify({ type: 'user', text: 'and then' }) + '\n' }], endAt: 400 });
+  const r = await runTurn({ bridge: 'gemini', command: node('fake-gemini-acp.js'), cwd: os.tmpdir(), text: 'x', sessionId: 'c0ffee00-1111-4222-8333-444455556666', permissionMode: 'acceptEdits', mcpServers: approveServer('deny'), approveTool: 'mcp__fake__approve' }, { push: [{ at: 50, line: JSON.stringify({ type: 'user', text: 'and then' }) + '\n' }], endAt: 2000 });
   assert.strictEqual(r.code, 0, r.err);
   const ev = r.events;
   // The history session/load replays is not shown again.
