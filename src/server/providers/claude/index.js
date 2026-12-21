@@ -177,7 +177,8 @@ module.exports = {
         // what the agent is writing; neither stops running tools or background agents. A slash
         // command goes in the old way, as the whole input.
         const live = !/^\s*\//.test(String(opts.text || '')) && (await liveInputSupported());
-        const built = await turnArgs(opts, { ...extras, liveInput: live });
+        const modelAgents = await models.subagentModels().catch(() => []);
+        const built = await turnArgs(opts, { ...extras, liveInput: live, modelAgents });
         let command;
         try { command = bin.commandFor(built.args); } catch (e) { removeTempFiles(built.tempFiles); throw e; }
         // The CLI stops background agents, workflows and commands ten minutes after a reply once its

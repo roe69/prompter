@@ -618,6 +618,8 @@ function createCompat(def, ctx) {
         addDirs: Array.isArray(extras.addDirs) ? extras.addDirs.filter(d => typeof d === 'string' && path.isAbsolute(d)) : [],
         contextWindow: (live && live.contextWindow) || null, ...(extras.compactAtTokens > 0 ? { compactAtTokens: Math.round(extras.compactAtTokens) } : {}), pricing, echoReasoning: !!def.echoReasoning, extraHeaders: extraHeaders(),
         fallbacks: fallbacks.map(id => ({ model: id, pricing: priceFor(id, Date.now()), contextWindow: windowOf(id) })),
+        // The models a sub-agent may run on instead (the Agent tool's `model`): the service's live list.
+        subModels: (modelCache ? modelCache.live : []).filter(m => m && m.id !== model && MODEL_RE.test(m.id)).slice(0, 400).map(m => ({ model: m.id, pricing: priceFor(m.id, Date.now()), contextWindow: m.contextWindow || null })),
         ...(maxBudgetUsd ? { maxBudgetUsd } : {}), ...(maxSteps ? { maxSteps } : {}), ...(requestFields ? { requestFields } : {}), ...(tier ? { tier } : {}),
         // Variables for the commands the agent runs (checked by ../runOptions.js), never for the turn's own process.
         ...(opts.env && typeof opts.env === 'object' ? { env: opts.env } : {}),

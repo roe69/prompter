@@ -159,7 +159,32 @@ function createModels(store, dataDir = null) {
     return { models: list, settingsModel: sm, settingsModelOffered, defaultModel: (cat.models || []).find(m => m.value === 'default') || null, account: cat.subscriptionType || null };
   }
 
-  return { listModels, queueProbe, markUnavailable };
+  // Subagent types for the model families the Agent tool's `model` option cannot name: it takes
+  // only aliases (opus, sonnet...), so a family the account offers without one (Mythos, say) gets
+  // an agent of its own, on its newest model. Read from the account's live catalog each turn; a
+  // model a check found unavailable and a name an agent of the user's already has are left out.
+  async function subagentModels() {
+    const cat = await getCatalog().catch(() => null);
+    if (!cat || !Array.isArray(cat.models)) return [];
+    const offered = cat.accountValues ? new Set(cat.accountValues) : null;
+    const aliased = new Set(), newest = new Map();
+    for (const m of cat.models) {
+      if (m.value === 'default' || (offered && !offered.has(m.value))) continue;
+      const id = String(m.resolvedModel || m.value).replace(/\[1m\]$/, '');
+      const fm = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/);
+      if (!fm) continue;
+      if (!/^claude-/.test(m.value)) aliased.add(fm[1]);
+      const status = st().modelStatus && st().modelStatus[id];
+      if (status && status.ok === false) continue;
+      const version = Number(fm[2]) * 100 + Number(fm[3] || 0);
+      const cur = newest.get(fm[1]);
+      if (!cur || version > cur.version) newest.set(fm[1], { name: fm[1], id, label: m.displayName && /\d/.test(m.displayName) ? m.displayName : prettyId(id), version });
+    }
+    const taken = new Set((cat.agents || []).map(a => a && a.name));
+    return [...newest.values()].filter(a => !aliased.has(a.name) && !taken.has(a.name)).map(({ name, id, label }) => ({ name, id, label }));
+  }
+
+  return { listModels, queueProbe, markUnavailable, subagentModels };
 }
 
 module.exports = { createModels };

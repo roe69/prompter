@@ -27,6 +27,7 @@ A provider launches the user's own CLI (Claude Code, Codex, Gemini) or, for API 
 - Codex steps: a script's tool calls are items of their own (live `item/*`, saved `event_msg item_completed`): `toolUseOf` in `codex/bridge.js` and `itemStep` in `codex/sessions.js` must give the same row for the same item id. The script's row shows only when nothing in it reported (`execs`, `covered`, `scriptStep`).
 - What a real Codex CLI sends: `codex app-server generate-ts --experimental --out <dir>` writes the protocol's types; to record a turn, point the provider's CLI path setting at a script that tees `codex app-server`'s stdio. `docs/PROVIDERS.md` (Bridge turns) lists what was tried against CLI 0.177.
 - Codex Plan mode, questions, "Always allow": `proposePlan`, `askAsync` and the `availableDecisions` branch in `codex/bridge.js`.
+- Subagents on any model: Claude gets an `--agents` file each turn with one agent per family its catalog offers without an alias (the Agent tool's `model` takes aliases only), from `subagentModels` in `claude/models.js` and `modelAgentArgs` in `claude/args.js`; the built-in agent's Agent tool takes `model` (`spec.subModels`, set in `compat/index.js`). Codex and Gemini go through `agent_run`, which can also run the caller's own provider.
 - Tests: `test/providers.test.js`, `test/claude.test.js`, `test/codex.test.js`, `test/gemini.test.js`,
   `test/agent.test.js`, `test/modelCatalog.test.js`.
 - The model picker per chat: `src/web/app.js` (`loadRunOpts`, `selModel`, `cacheState`). `adoptSessionModel` moves

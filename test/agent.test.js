@@ -843,6 +843,27 @@ test('sub-agents: their own conversation, the parent\'s tools and limits, steps 
     assert.strictEqual(sessions.sessionMeta(r.file).contextTokens, 110);
   } finally { api.close(); }
 });
+
+test('sub-agents: one can run on another model of the provider, priced as that model; an unknown one is answered with the list', async () => {
+  const work = tmp('submodel-work'), dir = tmp('submodel-sessions');
+  const isSub = j => /You are a sub-agent/.test(j.messages[0].content);
+  const api = await scriptedApi(async j => {
+    if (isSub(j)) return { content: `ran on ${j.model}`, usage: { prompt_tokens: 10, completion_tokens: 10 } };
+    if (j.messages.at(-1).role === 'user') return { calls: [['Agent', { description: 'Other', prompt: 'say hi', model: 'big-2' }], ['Agent', { description: 'Bad', prompt: 'say hi', model: 'nope-9' }], ['Agent', { description: 'Same', prompt: 'say hi', model: 'fake-1' }]] };
+    return { content: 'done' };
+  });
+  const turn = turnWith(api, { dir, work });
+  try {
+    const r = await turn('use agents', { pricing: { inputTokens: 1, outputTokens: 1 }, subModels: [{ model: 'big-2', pricing: { inputTokens: 5, outputTokens: 5 }, contextWindow: 1000 }] });
+    assert.strictEqual(r.code, 0);
+    const [other, bad, same] = r.results;
+    assert.strictEqual(other.content, 'ran on big-2');
+    assert.ok(bad.is_error); assert.match(bad.content, /No model "nope-9"/); assert.match(bad.content, /big-2/);
+    assert.strictEqual(same.content, 'ran on fake-1');
+    // What the sub-agent on big-2 spent is counted at big-2's prices.
+    assert.ok(r.result.modelUsage['big-2'] && Math.abs(r.result.modelUsage['big-2'].costUSD - 20 * 5 / 1e6) < 1e-12, JSON.stringify(r.result.modelUsage));
+  } finally { api.close(); }
+});
 const replyUsdOf = require('../src/server/agent/chat').replyUsd;
 
 test('"Always allow" is kept for the folder, in Prompter\'s data, and covers no more than the rule names', async () => {

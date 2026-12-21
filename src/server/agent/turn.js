@@ -284,6 +284,7 @@ async function runTurn(spec, { apiKey, emit, signal, lines = null }) {
   const tools = createTools({ cwd: spec.cwd, mode, addDirs: spec.addDirs || [], signal, deny: spec.denyDirs || [], shell: !spec.noShell, env: spec.env || null });
   // Prompter's settings: Thinking text (Hide: the thinking is neither shown nor kept) and Subagents (Result only).
   const showThinking = spec.thinking !== false, showSubs = spec.subagentText !== false;
+  const subModels = new Map((Array.isArray(spec.subModels) ? spec.subModels : []).filter(m => m && typeof m.model === 'string' && m.model).map(m => [m.model, m]));
   const fallbacks = (Array.isArray(spec.fallbacks) ? spec.fallbacks : []).filter(f => f && typeof f.model === 'string' && f.model);
   const search = spec.search && typeof spec.search === 'object' && typeof spec.search.kind === 'string' && typeof spec.search.model === 'string' ? spec.search : null;
   // Attachments the session's messages name are open to the file tools; nothing else of the data dir is.
@@ -517,12 +518,13 @@ async function runTurn(spec, { apiKey, emit, signal, lines = null }) {
   let limits = null, limitsTold = '';
   const tellLimits = () => { const s = limits ? JSON.stringify(limits) : ''; if (s && s !== limitsTold) { limitsTold = s; emit({ type: 'ratelimits', limits }); } };
   /** One model call for `msgs`, without the optional fields the endpoint turns out not to take. */
-  async function request(msgs, onDelta, { sub = false, sig = signal } = {}) {
+  // `who`: a sub-agent on another model of the provider ({ model, pricing, contextWindow }, from spec.subModels).
+  async function request(msgs, onDelta, { sub = false, sig = signal, who = null } = {}) {
     for (;;) {
       const specs = without.tools ? [] : toolSpecs(sub);
       const w = wire(fitContext(msgs, budget()));
       // The user's extra request fields first (Advanced options): what the turn sets itself wins.
-      const body = { ...(spec.requestFields && typeof spec.requestFields === 'object' ? spec.requestFields : {}), model: spec.model, messages: w.messages };
+      const body = { ...(spec.requestFields && typeof spec.requestFields === 'object' ? spec.requestFields : {}), model: who ? who.model : spec.model, messages: w.messages };
       delete body.tools; delete body.stream; delete body.stream_options; delete body.n;
       if (specs.length) body.tools = specs;
       if (!without.usage) body.stream_options = { include_usage: true };
@@ -536,7 +538,7 @@ async function runTurn(spec, { apiKey, emit, signal, lines = null }) {
         const msg = String(e.message || '');
         // The model is not to be had: the reply goes on with the next fallback model (Advanced
         // options), for the rest of the turn.
-        if (fallbacks.length && modelUnavailable(e) && !sig.aborted) {
+        if (!who && fallbacks.length && modelUnavailable(e) && !sig.aborted) {
           const fb = fallbacks.shift(), was = spec.model;
           spec.model = fb.model; spec.pricing = fb.pricing || null; spec.contextWindow = fb.contextWindow > 0 ? fb.contextWindow : null;
           without.tier = true; // a tier is a model's: none was priced for this one
@@ -634,6 +636,13 @@ async function runTurn(spec, { apiKey, emit, signal, lines = null }) {
   async function runAgent(args, parent) {
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
     if (!prompt) return { text: 'prompt is required: the whole task for the agent.', isError: true };
+    // Another model of the provider's (its live model list, spec.subModels), priced as that model.
+    const asked = typeof args.model === 'string' ? args.model.trim() : '';
+    const who = asked && asked !== spec.model ? subModels.get(asked) || null : null;
+    if (asked && asked !== spec.model && !who) {
+      const ids = [...subModels.keys()];
+      return { text: ids.length ? `No model "${asked.slice(0, 100)}" here. This provider offers: ${ids.slice(0, 60).join(', ')}${ids.length > 60 ? `, and ${ids.length - 60} more` : ''}.` : `This provider's model list is not known, so the agent can only run on ${spec.model}.`, isError: true };
+    }
     const msgs = [{ role: 'system', content: `${system.content}\n\n${SUB_PROMPT}` }, { role: 'user', content: prompt }];
     // With "Subagents: Result only" its messages are neither shown nor kept; what its calls cost still is.
     const put = (rec, m) => {
@@ -657,10 +666,10 @@ async function runTurn(spec, { apiKey, emit, signal, lines = null }) {
           emit({ type: 'user', message: { role: 'user', content: q.sent }, pushed: true });
           put(sessions.msgRecord({ role: 'user', content: q.text }), { role: 'user', content: `A message from the user, sent to you while you work:\n\n${q.text}` });
         }
-        const r = await request(msgs, () => {}, { sub: true });
+        const r = await request(msgs, () => {}, { sub: true, who });
         const m = { role: 'assistant', content: r.content || null };
         if (r.toolCalls.length) m.tool_calls = r.toolCalls.map(t => ({ id: t.id, type: 'function', function: { name: t.name, arguments: t.arguments } }));
-        const a = account(r);
+        const a = account(r, who);
         if (a.usage) tokens += sessions.usedTokens(a.usage);
         put(sessions.msgRecord(r.reasoning && showThinking ? { ...m, reasoning: r.reasoning } : m, a), spec.echoReasoning && r.reasoning && r.toolCalls.length ? { ...m, reasoning_content: r.reasoning } : m);
         if (r.content) text = r.content;

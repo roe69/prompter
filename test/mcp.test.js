@@ -10,7 +10,7 @@ const { createProtocol, ToolError, LATEST } = require('../src/server/mcp/protoco
 const { listenMcpSocket, socketPathFor, writeEndpointFile, readEndpointFile } = require('../src/server/mcp/socket');
 const { connectMcp, mcpClient } = require('../src/server/mcp/client');
 const { parseKey } = require('../src/server/mcp/appTools');
-const { mcpConfigArgs } = require('../src/server/providers/claude/args');
+const { mcpConfigArgs, modelAgentArgs } = require('../src/server/providers/claude/args');
 const { createRouter } = require('../src/server/routes');
 const { createDispatcher } = require('../src/server/dispatch');
 const { createGitService } = require('../src/server/git/service');
@@ -484,4 +484,17 @@ test('routes grant the MCP server per turn, honour the setting, and revoke after
   prefs.mcpServer = false;
   await send({ text: 'hi' });
   assert.deepStrictEqual(seen[1].extras, {});
+});
+
+test('claude: subagent types for models the Agent tool cannot name go to the CLI as an --agents file', () => {
+  const tmpFiles = [];
+  const args = modelAgentArgs([{ name: 'mythos', id: 'claude-mythos-5-2', label: 'Mythos 5.2' }, { name: 'Bad Name', id: 'claude-x-1' }], [], tmpFiles);
+  assert.strictEqual(args[0], '--agents');
+  const defs = JSON.parse(fs.readFileSync(args[1], 'utf8'));
+  assert.deepStrictEqual(Object.keys(defs), ['mythos']);
+  assert.strictEqual(defs.mythos.model, 'claude-mythos-5-2'); assert.match(defs.mythos.description, /Mythos 5\.2/);
+  for (const f of tmpFiles) fs.unlinkSync(f);
+  // The run's own --agents (Advanced options) wins; nothing to add, nothing passed.
+  assert.deepStrictEqual(modelAgentArgs([{ name: 'mythos', id: 'claude-mythos-5-2' }], [{ flag: '--agents', value: '{}' }], []), []);
+  assert.deepStrictEqual(modelAgentArgs([], [], []), []);
 });

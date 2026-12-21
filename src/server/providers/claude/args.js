@@ -72,6 +72,28 @@ function promptArg(text, tempFiles) {
   return ['--system-prompt', text];
 }
 
+// Subagent types on models the Agent tool's `model` option can't name (models.js subagentModels),
+// as an --agents file (print mode takes a path). Left out when the run's own flags set --agents.
+const AGENT_NAME_RE = /^[a-z][a-z0-9-]{0,30}$/;
+function modelAgentArgs(list, extraFlags, tempFiles) {
+  if (!Array.isArray(list) || !list.length) return [];
+  if (Array.isArray(extraFlags) && extraFlags.some(f => f && f.flag === '--agents')) return [];
+  const out = {};
+  for (const a of list) {
+    if (!a || !AGENT_NAME_RE.test(a.name) || !MODEL_RE.test(a.id)) continue;
+    const label = String(a.label || a.id).replace(/[^\w .()-]/g, '').slice(0, 40);
+    out[a.name] = {
+      description: `General-purpose agent that runs on ${label} (${a.id}). Use it when a subagent should run on ${label}.`,
+      prompt: 'You are a general-purpose agent. Do the task in the prompt completely within the scope it gives, then report what you found or did, with file:line references where they help.',
+      model: a.id,
+    };
+  }
+  if (!Object.keys(out).length) return [];
+  const f = path.join(os.tmpdir(), `prompter-agents-${crypto.randomUUID()}.json`);
+  writeTemp(f, JSON.stringify(out), tempFiles);
+  return ['--agents', f];
+}
+
 // Prompter's built-in MCP server (docs/MCP.md), handed to the CLI as an --mcp-config file next to
 // the user's own MCP servers (no --strict-mcp-config). It is a stdio server: the CLI starts the
 // bridge (`prompter --mcp`), which talks to the app over its local socket. A file rather than
@@ -203,6 +225,7 @@ async function settingArgs(o, extras = {}) {
     }
   }
   if (!ownAutoCompactWindow(o, args, env)) { try { if ((await getFlags()).some(f => f.flag === '--autocompact')) args.push(`--autocompact=${extras.compactAtTokens > 0 ? Math.max(MIN_WINDOW, Math.round(extras.compactAtTokens)) : FULL_WINDOW}`); } catch {} }
+  args.push(...modelAgentArgs(extras.modelAgents, o.extraFlags, tempFiles));
   // Server-chosen folders only (pasted attachments, src/server/attachments.js), never the UI's.
   for (const d of Array.isArray(extras.addDirs) ? extras.addDirs : []) if (typeof d === 'string' && path.isAbsolute(d)) args.push('--add-dir', d);
   args.push(...mcpConfigArgs(extras.mcpServers, tempFiles)); // last: nothing after it can throw
@@ -243,4 +266,4 @@ async function turnArgs(o, extras) {
 
 function removeTempFiles(files) { for (const f of files || []) { liveTempFiles.delete(f); fs.unlink(f, () => {}); } }
 
-module.exports = { settingArgs, turnArgs, removeTempFiles, envAllowed, mcpConfigArgs, MODEL_RE, NAME_RE };
+module.exports = { settingArgs, turnArgs, removeTempFiles, envAllowed, mcpConfigArgs, modelAgentArgs, MODEL_RE, NAME_RE };
