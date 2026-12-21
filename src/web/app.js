@@ -5247,6 +5247,10 @@ function attachRun(runId, fromHistory) {
         const qi = S.queueItems.findIndex(q => q.text === ev.text);
         if (qi >= 0) S.queueItems.splice(qi, 1);
         renderQueue(); loadQueue(); return; }
+      case 'taken': { // taken up before the CLI repeats it (a slash command such as /compact, repeated when done)
+        const i = S.pushing.findIndex(p => p.text === ev.text);
+        if (i >= 0) { S.pushing.splice(i, 1); if (!S.replaying) renderQueue(); }
+        return; }
       case 'unpushed': { // taken back before the agent took it up (unpush)
         const i = S.pushing.findIndex(p => p.text === ev.text);
         if (i >= 0) { S.pushing.splice(i, 1); if (!S.replaying) renderQueue(); }

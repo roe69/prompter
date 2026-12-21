@@ -363,3 +363,29 @@ test('live input: a message the CLI repeats with other text is known by its id, 
   assert.strictEqual(await Promise.race([done, new Promise(r => setTimeout(() => r(false), 5000))]), true, 'the turn ended');
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
+
+test('live input: a slash command sent in counts as taken up when the CLI starts it, before it repeats it', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prompter-cmd-'));
+  const store = { state: { pins: [] }, setListFlag() {}, save() {} };
+  // A stand-in CLI: a reply with a background task. A message sent in is started at once
+  // (command_lifecycle, by the id it went in with) and repeated only when done, in its expanded
+  // form (as /compact is), then the task ends.
+  const script = "let n=0,b='';process.stdin.on('data',d=>{b+=d;let i;while((i=b.indexOf('\\n'))>=0){const m=JSON.parse(b.slice(0,i));b=b.slice(i+1);if(n++===0){console.log('bg:1');console.log('result:first')}else{console.log('started:'+m.id);setTimeout(()=>{console.log('took:<command-name>'+m.text+'</command-name>');console.log('result:');console.log('bg:0')},300)}}}).on('end',()=>process.exit(0))";
+  const provider = { id: 'p', createTurnParser: () => line => {
+    const [k, v] = line.split(/:(.*)/s);
+    return { events: k === 'bg' ? [{ type: 'bgtasks', count: Number(v) }] : k === 'started' ? [{ type: 'taken', uuid: v }] : k === 'took' ? [{ type: 'user', pushed: true, message: { content: v } }] : k === 'result' ? [{ type: 'result', result: v }] : [] };
+  } };
+  const liveInput = { line: (text, priority, id) => JSON.stringify({ text, id }) + '\n' };
+  const runs = createRuns({ store, activeBySession: new Map(), dataDir, providerFor: () => provider, bgGraceMs: 100, eofExitMs: 1000 });
+  const id = runs.start(provider, { sessionId: 'sid', cwd: process.cwd() }, { command: { file: process.execPath, args: ['-e', script] }, cwd: process.cwd(), env: process.env, input: 'first', liveInput });
+  const seen = [], done = new Promise(resolve => runs.attach(id, { on() {} }, { writeHead() {}, write(d) { seen.push(JSON.parse(d.slice(6))); }, end() { resolve(); } }));
+  for (let i = 0; i < 100 && !runs.waiting(id); i++) await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(runs.push(id, '/compact'), true);
+  for (let i = 0; i < 100 && !seen.some(e => e.type === 'taken'); i++) await new Promise(r => setTimeout(r, 20));
+  assert.deepStrictEqual(seen.find(e => e.type === 'taken').text, '/compact');
+  assert.strictEqual(runs.unsent(id, '/compact'), false, 'taken up before it is repeated');
+  await done; // repeated in another form, the task ended: nothing pending holds the turn open
+  assert.strictEqual(seen[seen.length - 1].type, 'end');
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});

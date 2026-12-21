@@ -182,6 +182,8 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
         if (ev.type === 'tooloutput') { tails.onOutput(run, ev); continue; }
         // The turn's answer to taking a sent-in message back (retract).
         if (ev.type === 'retracted') { if (!run.replaying) onRetracted(run, ev); continue; }
+        // A sent-in message the CLI took up (taken): to its text, for the window; not one of ours, dropped.
+        if (ev.type === 'taken') { const s = run.live && run.live.sent.find(x => x.id === ev.uuid); if (!s) continue; ev.text = s.text; }
         // Whether the turn has nothing left to do as far as its output says (see endIfIdle).
         if (ev.type === 'result') run.outIdle = true;
         else if (ev.type === 'init' || ev.type === 'assistant' || ev.type === 'delta' || (ev.type === 'user' && ev.pushed)) run.outIdle = false;
@@ -273,8 +275,8 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     else if (ev.type === 'init') { L.idle = false; L.suggestDone = false; clearTimeout(L.timer); }
     else if (ev.type === 'result') { L.idle = true; L.suggestDone = L.suggestDone || !!ev.isError; owed = !!L.owed; L.owed = false; } // no suggestion after a failed reply
     else if (ev.type === 'suggestion') L.suggestDone = true;
-    else if (ev.type === 'user' && ev.pushed) {
-      const c = ev.message && ev.message.content, said = typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b && b.type === 'text' ? b.text : '')).join('') : '';
+    else if ((ev.type === 'user' && ev.pushed) || ev.type === 'taken') {
+      const c = ev.message && ev.message.content, said = ev.type === 'taken' ? ev.text : typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b && b.type === 'text' ? b.text : '')).join('') : '';
       // By the id it went in with (the CLI repeats it), else by its text: a message left in
       // `pending` keeps the turn from ever settling, and the session's queue behind it.
       const byId = ev.uuid && L.sent.find(s => s.id === ev.uuid), text = byId ? byId.text : said;

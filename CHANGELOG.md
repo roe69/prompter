@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- A `/compact` sent while a reply runs no longer shows "Sending at the next step" through the whole compaction.
+
 ## [0.1.60]
 
 ### Changed

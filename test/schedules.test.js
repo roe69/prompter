@@ -19,6 +19,8 @@ test('the parser reports a CronCreate job, its deletion and its run (CLI 2.1.335
   assert.deepStrictEqual({ ...add, at: 0 }, { type: 'schedule', op: 'add', id: '18bcfcb1', cron: '*/1 * * * *', human: 'Every minute', recurring: false, prompt: 'say PING', next: 1797486780000, at: 0 });
   const [fired] = scheds(parse, { type: 'command_lifecycle', command_uuid: 'u-1', state: 'started', wakeup_source: 'schedule_wakeup', written_at: '2026-12-17T05:53:00.902Z' });
   assert.deepStrictEqual(fired, { type: 'schedule', op: 'fired', at: Date.parse('2026-12-17T05:53:00.902Z'), uuid: 'u-1' });
+  // Any other command started (a slash command sent in, such as /compact) is a message taken up.
+  assert.deepStrictEqual(parse(JSON.stringify({ type: 'command_lifecycle', command_uuid: 'u-2', state: 'started' })).events, [{ type: 'taken', uuid: 'u-2' }]);
   scheds(parse, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu2', name: 'CronDelete', input: { id: '18bcfcb1' } }] } });
   assert.deepStrictEqual(scheds(parse, { type: 'user', message: { content: [{ tool_use_id: 'tu2', type: 'tool_result', content: 'Cancelled' }] } }), [{ type: 'schedule', op: 'remove', id: '18bcfcb1' }]);
   // A failed call schedules nothing.

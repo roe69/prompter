@@ -8,7 +8,8 @@
 // uses per agent) or other background task started, got on, or ended), bgtasks (how many
 // background tasks run now), schedule (a job the CLI keeps in its own process and runs later:
 // CronCreate, CronDelete, ScheduleWakeup; op add, remove, or fired), result, ratelimit. A user
-// event with `pushed` is a message that was sent into the running turn, at the moment the CLI took it up.
+// event with `pushed` is a message that was sent into the running turn, at the moment the CLI took it up;
+// taken {uuid} is that moment for a message the CLI repeats only later (a slash command).
 // The parser also reports the session id, the slash command list and rate-limit info so the
 // server can track them without knowing the CLI's format.
 
@@ -187,6 +188,10 @@ function createTurnParser() {
       out.events.push({ type: 'bgtasks', count: ev.tasks.length });
     } else if (ev.type === 'command_lifecycle' && ev.state === 'started' && ev.wakeup_source === 'schedule_wakeup') {
       out.events.push({ type: 'schedule', op: 'fired', at: msOf(ev.written_at), uuid: ev.command_uuid || null });
+    } else if (ev.type === 'command_lifecycle' && ev.state === 'started' && ev.command_uuid) {
+      // A message sent into the turn, taken up. A slash command (/compact) is repeated only once it
+      // has finished, and as its expanded form: runs.js matches this by the id it went in with.
+      out.events.push({ type: 'taken', uuid: ev.command_uuid });
     } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
       out.events.push(compactDivider(ev.compact_metadata || ev.compactMetadata));
     } else if (ev.type === 'system' && ev.subtype === 'hook_response' && ev.outcome && ev.outcome !== 'success') {
