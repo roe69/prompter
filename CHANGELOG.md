@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- A dropdown on a page in the browser pane opens under it again, not where the pane was before.
+
 ## [0.1.61]
 
 ### Fixed

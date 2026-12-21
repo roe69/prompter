@@ -102,8 +102,14 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
     // app window's zoom level.
     const z = host().getZoomFactor() || 1;
     const r = layout.rect;
-    want.setBounds({ x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) });
-    if (attached !== want) { window.contentView.addChildView(want); attached = want; }
+    const b = { x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) };
+    const adding = attached !== want;
+    if (adding) { window.contentView.addChildView(want); attached = want; }
+    // A view moved without being resized (or put back in the window) keeps telling its page the
+    // old position, so <select> dropdowns open where it was: a one-pixel resize makes it update.
+    const old = want.getBounds();
+    if (b.width > 1 && (adding || old.x !== b.x || old.y !== b.y) && old.width === b.width && old.height === b.height) want.setBounds({ ...b, width: b.width - 1 });
+    want.setBounds(b);
   }
 
   // Focus the window's own page again. webContents.focus() also raises the window on macOS and
