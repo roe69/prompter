@@ -19,6 +19,8 @@ const AUDIT_DAYS = 14;
 const RULES = [
   ['skill-audit', /\bmy last \d+ prompts|\blast \d+ prompts\b|what do i keep (asking|repeating)|\b(audit|review|prune|clean ?up)\b[^.\n]{0,25}\b(skills?|playbooks?|tooling)\b|\bskills? (audit|review)\b/],
   ['skill-authoring', /\b(make|create|add|write|maintain|update|refine|fix|split|remove|retire|delete)\b[^.\n]{0,30}\b(skills?|playbooks?)\b|this should be a skill|we keep doing|wrong skill|skill (was|is) (wrong|not relevant)|\batlas\b|quick ?look ?ups?|lookup tools?/],
+  // The public site in docs/, before release ("publish the website") and web-ui ("download button").
+  ['website', /\bseo\b|\bwhen people google\b|\bnatural(ly)? traffic\b|\bgithub pages\b|\bweb ?site\b|\blanding page\b|\bdownload button\b|\bsocial preview\b|\bsitemap\b/],
   // A chat that hangs often names what it waits for ("... the deploy run"): the symptom leads.
   ['chat-turns', /\bstuck\b|\bhang(s|ing)?\b|waiting for a|background (task|agent|command)s?|\bcancel(l?ed|s)? by\b|locked up|\bcrash(es|ed|ing)?\b|says? (it'?s|its|it is) (waiting|inactive)|\bwatching\b/],
   ['release', /\b(release|deploy|promote|publish|ship)(s|d|ed|ing)?\b|pre-?release|build-all|version bump|\binstallers?\b|use:(local|live|status)|\b(install|relaunch)\b[^.\n]{0,20}\b(it|build|prompter|app|copy)\b|\bsigning\b|self-?hosted|\brunners?\b|\b(build|ci|github|actions?|release|yml) workflows?\b|\bworkflow runs?\b|\bci\b|\bmerge\b[^.\n]{0,15}\b(prs?|pull requests?)\b/],

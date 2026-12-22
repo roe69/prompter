@@ -55,6 +55,7 @@ router: invoke ..."). Invoke it with the Skill tool before any other tool. With 
 | Commit, push, deploy, promote; a release; a build-all run, runners, signing | `release` |
 | A reply that is stuck or waiting; status line, queue, subagents, wake-ups, how a turn runs | `chat-turns` |
 | Anything the window shows: sidebar, composer, settings, menus, themes, git view | `web-ui` |
+| The public website in `docs/`: SEO pages, download button, preview pictures | `website` |
 | A provider, its models, sessions or cost; API providers and the built-in agent | `providers` |
 | Usage, plan limits, cost and lifetime stats: where a figure comes from | `usage` |
 | The built-in MCP server and its tools, grants, permission prompts | `mcp-tools` |
