@@ -20,3 +20,18 @@ test('scanFile finds catalog entries inside a larger program file', async () => 
   assert.deepStrictEqual(Object.keys(m).sort(), ['claude-opus-5-5', 'claude-sonnet-4-6']);
   assert.strictEqual(m['claude-sonnet-4-6'].label, 'Sonnet 4.6');
 });
+
+test("the CLI's cached account catalog gives a new model its window and output limit", () => {
+  const { fromAccountCatalog } = require('../src/server/providers/claude/modelCatalog');
+  const json = { version: 2, catalog: { config: { models: [
+    { id: 'claude-opus-5-6', name: 'Opus 5.6', runtime: { max_input_tokens: 1000000, max_output_tokens: 128000, default_effort: 'medium', family: 'opus' } },
+    { id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', runtime: { max_input_tokens: 200000, max_output_tokens: 64000 } },
+    { id: 'not a model', runtime: { max_input_tokens: 1 } },
+  ] } } };
+  const m = fromAccountCatalog(json);
+  assert.deepStrictEqual(Object.keys(m), ['claude-opus-5-6', 'claude-haiku-4-5-20251001']);
+  assert.strictEqual(m['claude-opus-5-6'].window, 1000000);
+  assert.strictEqual(m['claude-opus-5-6'].maxOutput, 128000);
+  assert.strictEqual(m['claude-haiku-4-5-20251001'].native1m, false);
+  assert.deepStrictEqual(fromAccountCatalog(null), {});
+});

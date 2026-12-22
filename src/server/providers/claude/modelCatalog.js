@@ -5,10 +5,16 @@
 // catalog as entries like {id:"claude-opus-5-5",family:"opus",...,context:{window:1e6,...},...}.
 // The file is scanned once per CLI version (path + size + mtime), in chunks, and the result is
 // cached in <dataDir>/model-catalog.json. Anything not found just means no extra details.
+// Newer CLIs no longer carry it in the program: they fetch the account's catalog and keep it in
+// <config>/cache/model-catalog/<account>-cc.json ({ catalog: { config: { models: [{ id, runtime:
+// { max_input_tokens, max_output_tokens, default_effort, family } }] } } }). The newest such file
+// fills in what the program file does not have, so a model released after the CLI was built has
+// its window too. Only these numbers are read from it.
 
 const fs = require('fs');
 const path = require('path');
 const { resolveLauncher } = require('./bin');
+const { CONFIG_DIR } = require('./paths');
 
 const CHUNK = 16 * 1024 * 1024, OVERLAP = 8192;
 const ENTRY_RE = /\{id:"(claude-[a-z0-9-]+)",family:"([a-z]+)",display_name:"([^"]{1,40})"/g;
@@ -66,11 +72,39 @@ function cliFile() {
   try { return fs.realpathSync(js || l.file); } catch { return null; }
 }
 
-function createModelCatalog(dataDir) {
+/** The CLI's cached account catalog (cache/model-catalog/*-cc.json, the newest): { id: details }. */
+function fromAccountCatalog(json) {
+  const out = {};
+  const models = json && json.catalog && json.catalog.config && Array.isArray(json.catalog.config.models) ? json.catalog.config.models : [];
+  for (const m of models) {
+    if (!m || typeof m.id !== 'string' || !/^claude-[a-z0-9-]+$/.test(m.id)) continue;
+    const r = m.runtime || {};
+    const window = num(r.max_input_tokens);
+    if (!window) continue;
+    out[m.id] = { family: typeof r.family === 'string' ? r.family : null, label: typeof m.name === 'string' ? m.name.slice(0, 40) : null, window, maxWindow: null, native1m: window >= 1000000, supports1m: false, maxOutput: num(r.max_output_tokens), cutoff: null, defaultEffort: typeof r.default_effort === 'string' ? r.default_effort : null };
+  }
+  return out;
+}
+async function readAccountCatalog(dir = path.join(CONFIG_DIR, 'cache', 'model-catalog')) {
+  let names; try { names = await fs.promises.readdir(dir); } catch { return { key: '', models: {} }; }
+  let best = null;
+  for (const n of names) {
+    if (!/-cc\.json$/.test(n)) continue;
+    try { const st = await fs.promises.stat(path.join(dir, n)); if (!best || st.mtimeMs > best.mtimeMs) best = { file: path.join(dir, n), mtimeMs: st.mtimeMs }; } catch {}
+  }
+  if (!best) return { key: '', models: {} };
+  try { return { key: `${best.file}|${best.mtimeMs}`, models: fromAccountCatalog(JSON.parse(await fs.promises.readFile(best.file, 'utf8'))) }; } catch { return { key: '', models: {} }; }
+}
+
+function createModelCatalog(dataDir, { accountCatalog = readAccountCatalog } = {}) {
   const cacheFile = dataDir ? path.join(dataDir, 'model-catalog.json') : null;
   let mem = null, pending = null;
-  /** { id: details } for the installed CLI; {} until known. Never throws. */
+  /** { id: details } for the installed CLI and the account's catalog; {} until known. Never throws. */
   async function get() {
+    const [scanned, own] = await Promise.all([scanned_(), accountCatalog().catch(() => ({ models: {} }))]);
+    return { ...own.models, ...scanned }; // the program's entries know more (1M variants, cutoff)
+  }
+  async function scanned_() {
     const file = cliFile();
     if (!file) return {};
     let st; try { st = fs.statSync(file); } catch { return {}; }
@@ -89,4 +123,4 @@ function createModelCatalog(dataDir) {
   return { get };
 }
 
-module.exports = { createModelCatalog, parseEntry, scanFile };
+module.exports = { createModelCatalog, parseEntry, scanFile, fromAccountCatalog, readAccountCatalog };

@@ -71,7 +71,7 @@ function parseAuthStatus(r) {
   return { text, json };
 }
 
-const MODELS_TTL = 6 * 3600e3; // the CLI's model list is asked for again after this long
+const MODELS_TTL = 30 * 60e3; // the CLI's model list is asked for again after this long
 
 /**
  * A name for a session from its first message: one small request to the model, on a thread that

@@ -103,6 +103,9 @@ an **Install** button there (see [Installing tools](#installing-tools)).
   header's buttons swap the sides or ungroup the two chats.
 - **Model picker**: the models your account offers, favourites, and effort,
   fast mode and the 1M context window where the provider and model have them.
+  The list is read from each CLI when the menu opens, and Prompter keeps the
+  CLIs up to date (Settings, **Agent CLIs**), so a new model shows up without a
+  restart.
   **Advanced options** holds what the provider's replies take besides: for a
   CLI its other flags and environment variables, with a preview of the
   command; for API and local models environment variables for the commands

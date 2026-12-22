@@ -4,6 +4,15 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Prompter keeps Claude Code, Codex CLI and Gemini CLI up to date in the background (Settings, Agent CLIs, with Update now), so new models such as Opus 5.6 show up in the picker without a restart.
+
+### Fixed
+
+- The model picker reads the list again when it opens, instead of keeping the one from startup.
+- Newer Claude Code versions show each model's context window and output limit again.
+
 ## [0.1.62]
 
 ### Fixed

@@ -758,6 +758,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   const sessionOf = runId => { const r = runs.get(runId); return (r && r.sessionId) || null; };
   return { sessionOf, start, attach, stop, stopAll, canPush, push, retract, onLateRetract: fn => { lateHook = fn; }, unsent, waiting, endSuggestWait, suggestDue, onIdle: fn => { idleHook = fn; }, onReply: fn => { replyHook = fn; }, onSuggestWait: fn => { suggestHook = fn; }, onSchedule: fn => { scheduleHook = fn; }, schedules, onlyScheduled, cancelSchedule,
     /** The turns running now: [{ runId, pid, sessionId }]. */
+    busyProvider: id => [...runs.values()].some(r => !r.done && r.provider === id),
     active: () => [...runs.values()].filter(r => !r.done && r.pid).map(r => ({ runId: r.id, pid: r.pid, sessionId: r.sessionId || null })), detachAll, recover, forSession, resumeAfterStop, wait, ask, answer, hold, setMode, asking, onEnd: fn => { endHook = fn; },
     /** What a provider's CLI last listed as its chat-turn commands: { names, commands }. */
     commands: providerId => lastCommands.get(providerId) || { names: [], commands: [] } };

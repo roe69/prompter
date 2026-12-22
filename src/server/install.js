@@ -53,13 +53,14 @@ const linuxPkgs = names => Object.entries(names).map(([k, pkgs]) => ({ id: k, la
  * @property {string} url         Where to get it by hand.
  * @property {string[]} [dirs]    More folders to look in (see extraDirs).
  * @property {boolean} [version]  `<bin> --version` is safe to run and its first line is shown.
+ * @property {string[]} [selfUpdate]  Its own update command's arguments, for an install no package manager owns (../cliUpdates.js).
  * @property {string} [after]     What to do once it is installed, shown after a successful install.
  * @property {Method[]} methods   Tried in this order; the first one this computer can run is the default.
  */
 /** @type {Object<string, Tool>} */
 const TOOLS = {
   claude: {
-    label: 'Claude Code', bin: 'claude', url: 'https://docs.claude.com/en/docs/claude-code/setup',
+    label: 'Claude Code', bin: 'claude', url: 'https://docs.claude.com/en/docs/claude-code/setup', selfUpdate: ['update'],
     methods: [
       { id: 'native', label: "Anthropic's installer", os: UNIX, needs: ['curl', 'bash'], line: 'curl -fsSL https://claude.ai/install.sh | bash' },
       { id: 'native', label: "Anthropic's installer", os: ['win32'], line: 'irm https://claude.ai/install.ps1 | iex' },

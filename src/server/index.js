@@ -15,6 +15,7 @@ const { createOffload } = require('./offload');
 const { createRuns } = require('./runs');
 const { createTerminals } = require('./terminals');
 const { createRouter } = require('./routes');
+const { createCliUpdates } = require('./cliUpdates');
 const { createDispatcher } = require('./dispatch');
 const { createMcp } = require('./mcp');
 const { listenMcpSocket, socketPathFor, writeEndpointFile, ENDPOINT_FILE } = require('./mcp/socket');
@@ -97,8 +98,10 @@ async function start(o = {}) {
   const mcpStatus = { state: o.mcpBridge ? 'starting' : 'off', error: null, socket: null, bridge: o.mcpBridge || null, command: o.mcpCommand || null };
   // What Settings shows about the built-in MCP server: listening, failed (with why) or off.
   const offload = createOffload({ dataDir, store });
+  // Keeps the agent CLIs current, so new models show up in the picker (./cliUpdates.js).
+  const cliUpdates = o.cliUpdates === false ? null : createCliUpdates({ providers, store, busy: id => runs.busyProvider(id) });
   route = createRouter({
-    offload, providers, store, runs, terms, activeBySession, dataDir, platformHooks, mcp, startShell, git, code, lsp, commitGuard, onDevice, mcpStatus: () => mcpStatus,
+    cliUpdates, offload, providers, store, runs, terms, activeBySession, dataDir, platformHooks, mcp, startShell, git, code, lsp, commitGuard, onDevice, mcpStatus: () => mcpStatus,
     app: { name: 'Prompter', version: pkg.version },
   });
   const { request, stream } = createDispatcher(route);
@@ -124,6 +127,7 @@ async function start(o = {}) {
     }
   }
 
+  if (cliUpdates) cliUpdates.start();
   const provider = providers.default();
   if (provider.catalog) Promise.resolve().then(() => provider.catalog()).catch(() => {});
 
@@ -140,6 +144,7 @@ async function start(o = {}) {
     // out (prefs.keepAwakeWarm keeps the machine up for that too).
     warm: () => !!(route && route.warmSessions && route.warmSessions() > 0),
     async close() {
+      if (cliUpdates) cliUpdates.stop();
       runs.detachAll(); terms.killAll(); offload.close(); mcp.close(); lsp.closeAll(); code.closeAll(); onDevice.close(); dictation.close(); // chat turns keep running; recovered next start
       if (route.wakes) route.wakes.close();           // wake-ups stay on disk and are set again next start
       if (socket) {

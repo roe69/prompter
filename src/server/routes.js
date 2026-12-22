@@ -975,6 +975,12 @@ function createRouter(ctx) {
       if (!Array.isArray(b.paths) || b.paths.length > 200) return json(res, 400, { error: 'paths must be a list of at most 200' });
       return json(res, 200, await files.statPaths(typeof b.cwd === 'string' ? b.cwd : null, b.paths.map(x => String(x).slice(0, 4096))));
     }
+    if (req.method === 'GET' && p === '/api/cli-updates') return json(res, 200, ctx.cliUpdates ? ctx.cliUpdates.status() : { on: false, checking: [], clis: {} });
+    if (req.method === 'POST' && p === '/api/cli-updates/check') {
+      if (!ctx.cliUpdates) return json(res, 404, { error: 'CLI updates are not available' });
+      await ctx.cliUpdates.check({ force: true });
+      return json(res, 200, ctx.cliUpdates.status());
+    }
     if (req.method === 'GET' && p === '/api/prefs') return json(res, 200, store.state.prefs);
     if (req.method === 'POST' && p === '/api/prefs') {
       const b = await readBody(req);
@@ -1041,6 +1047,7 @@ function createRouter(ctx) {
       if (b.agentFullAccess != null) store.state.prefs.agentFullAccess = !!b.agentFullAccess;
       if (b.autoTitle != null) store.state.prefs.autoTitle = !!b.autoTitle;
       if (b.syncUpstream != null) store.state.prefs.syncUpstream = !!b.syncUpstream;
+      if (b.autoUpdateClis != null) store.state.prefs.autoUpdateClis = !!b.autoUpdateClis;
       if (b.autoCompact != null) store.state.prefs.autoCompact = !!b.autoCompact;
       if (b.statsOtherHomes != null) { store.state.prefs.statsOtherHomes = !!b.statsOtherHomes; sweepOther(); }
       if (b.agentWindowControl != null) store.state.prefs.agentWindowControl = !!b.agentWindowControl;

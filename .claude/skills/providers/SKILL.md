@@ -30,6 +30,8 @@ A provider launches the user's own CLI (Claude Code, Codex, Gemini) or, for API 
 - Subagents on any model: Claude gets an `--agents` file each turn with one agent per family its catalog offers without an alias (the Agent tool's `model` takes aliases only), from `subagentModels` in `claude/models.js` and `modelAgentArgs` in `claude/args.js`; the built-in agent's Agent tool takes `model` (`spec.subModels`, set in `compat/index.js`). Codex and Gemini go through `agent_run`, which can also run the caller's own provider.
 - Tests: `test/providers.test.js`, `test/claude.test.js`, `test/codex.test.js`, `test/gemini.test.js`,
   `test/agent.test.js`, `test/modelCatalog.test.js`.
+- CLI updates: `src/server/cliUpdates.js` (prefs.autoUpdateClis, every 6 h, skipped while a turn of that provider runs) updates each CLI the way it was installed, from the `install.js` catalog (`selfUpdate` for Claude's own installer), then calls `catalog(true)` and `listModels({recheck})`. `test/cliUpdates.test.js`.
+- Claude model details: `claude/modelCatalog.js` merges the program-file scan (older CLIs) with the CLI's cached account catalog `<config>/cache/model-catalog/*-cc.json` (newer CLIs carry no table in the binary; 2.1.354 has none).
 - The model picker per chat: `src/web/app.js` (`loadRunOpts`, `selModel`, `cacheState`). `adoptSessionModel` moves
   the picker to the model the last reply really came from (a fallback; silent when a chat is opened, a toast when a reply ends); `CFG.sentModel` is what the chat was sent with.
 - Default for new chats: `defaultModelId()` (`CFG.defaultModel` from "Make default", per provider, else

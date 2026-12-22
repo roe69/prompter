@@ -4065,7 +4065,7 @@ let modelPoll = null;
 async function loadModels(opts = {}) {
   const q = opts.recheck ? '?recheck' : opts.probe ? '?probe' : '';
   const pid = provId();
-  try { const got = await getJSON(pq('/api/models' + q)); if (provId() !== pid) return; S.models = got; store.set(provCache('modelsCache'), S.models); } catch { return; }
+  try { const got = await getJSON(pq('/api/models' + q)); if (provId() !== pid) return; S.models = got; S.modelsAt = Date.now(); store.set(provCache('modelsCache'), S.models); } catch { return; }
   migrateModelCfg(); syncPills();
   if (menuOpen('modelMenu')) RENDER.modelMenu(true);
   if ($('#advModal').classList.contains('on')) renderAdvanced();
@@ -4080,7 +4080,7 @@ function loadOtherModels() {
   for (const p of APP?.providers || []) {
     if (p.id === provId()) continue;
     const o = S.otherModels[p.id] || (S.otherModels[p.id] = { models: store.get(otherModelsKey(p.id), null)?.models || [], at: 0, busy: false });
-    if (o.busy || Date.now() - o.at < 5 * 60e3) continue;
+    if (o.busy || Date.now() - o.at < 60e3) continue;
     o.busy = true;
     getJSON('/api/models?provider=' + encodeURIComponent(p.id)).then(got => { o.models = got.models || []; store.set(otherModelsKey(p.id), got); }).catch(() => {})
       .finally(() => { o.busy = false; o.at = Date.now(); if (menuOpen('modelMenu')) RENDER.modelMenu(true); });
@@ -4104,7 +4104,8 @@ async function pickOtherModel(pid, id) {
 }
 RENDER.modelMenu = (fromPoll) => {
   const menu = $('#modelMenu');
-  if (!fromPoll && !S.models) loadModels();
+  // The lists come from the CLIs, which update themselves: read again when the menu opens (the kept copy shows meanwhile).
+  if (!fromPoll && (!S.models || Date.now() - (S.modelsAt || 0) > 60e3)) loadModels();
   if (!fromPoll) loadOtherModels();
   const list = allModels(), cur = CFG.customModel.trim() ? '__custom' : CFG.model;
   const keepScroll = menu.querySelector('.mlist')?.scrollTop;
@@ -4593,6 +4594,7 @@ function renderSettings() {
         <label>Ask before sending when over</label><div style="display:flex;gap:8px;align-items:center"><input class="fi" id="confirmTokens" type="number" min="0" step="10000" style="width:130px" value="${esc(confirmThreshold())}"><span class="note">uncached tokens (0 = never)</span></div></div>
       <div class="sgrid" style="margin-bottom:10px"><label>Terminal folder trust</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="autoTrust" ${S.prefs?.autoTrust !== false ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Trust folders opened from Prompter${capNote('folderTrust')}</span></label></div>
       <div class="sgrid" style="margin-bottom:10px"><label>Repositories</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="syncUpstream" ${S.prefs?.syncUpstream !== false ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Sync with upstream before each message<br><span class="note">The chat folder's repositories, and those inside it, are fast-forwarded (or merged when that is clean). Nothing is forced: what cannot be updated is told to the agent.</span></span></label></div>
+      <div class="sgrid" style="margin-bottom:10px"><label>Agent CLIs</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="autoUpdateClis" ${S.prefs?.autoUpdateClis !== false ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Keep them up to date<br><span class="note">New models show up as soon as the CLI has them.</span> <button class="btn sm" id="updateClisNow">Update now</button></span></label></div>
       <div class="sgrid" style="margin-bottom:10px"><label>Session names</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="autoTitle" ${S.prefs?.autoTitle !== false ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Let the model name new chats<br><span class="note">One small extra request per chat.</span>${provNote(p => !!p.autoTitle)}</span></label></div>
       <div class="sgrid" style="margin-bottom:10px"><label>Built-in tools</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="mcpServer" ${S.prefs?.mcpServer !== false ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Give chats Prompter's tools: browser, terminal, notifications</span></label></div>
       <div class="sgrid" style="margin-bottom:10px"><label>Other providers' agents</label><label style="display:flex;gap:8px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="agentDelegation" ${S.prefs?.agentDelegation !== false ? 'checked' : ''} style="margin-top:3px;accent-color:var(--accent)"><span>Let chats hand work to other providers' agents<br><span class="note">Like "have Codex review this". Needs Built-in tools.</span></span></label></div>
@@ -4700,6 +4702,11 @@ $('#setModal').addEventListener('change', async e => {
     catch (err) { toast(err.message); }
     return;
   }
+  if (e.target.id === 'autoUpdateClis') {
+    try { S.prefs = await postJSON('/api/prefs', { autoUpdateClis: e.target.checked }); toast(S.prefs.autoUpdateClis ? 'CLIs stay up to date' : 'CLI updates off'); }
+    catch (err) { toast(err.message); }
+    return;
+  }
   if (e.target.id === 'syncUpstream') {
     try { S.prefs = await postJSON('/api/prefs', { syncUpstream: e.target.checked }); toast(S.prefs.syncUpstream ? 'Repositories sync before each message' : 'Repository sync off'); }
     catch (err) { toast(err.message); }
@@ -4750,6 +4757,16 @@ $('#setModal').addEventListener('click', async e => {
   // The settings file editor of one provider's card.
   const setBox = e.target.closest('[data-setprov]'), setId = setBox?.dataset.setprov;
   if (setBox && e.target.closest('#setRevert')) { setBox.querySelector('#setText').value = S.provSet[setId].settings.text; setBox.querySelector('#setMsg').textContent = 'Reverted'; return; }
+  if (e.target.closest('#updateClisNow')) {
+    e.preventDefault(); const b = e.target.closest('#updateClisNow'); b.disabled = true; toast('Updating the CLIs');
+    try {
+      const r = await postJSON('/api/cli-updates/check', {});
+      const done = Object.entries(r.clis || {}).map(([id, c]) => { const n = APP?.providers.find(p => p.id === id)?.displayName || id; return c.updated ? `${n} ${c.to}` : c.ok ? `${n} up to date` : `${n}: ${c.error}`; });
+      toast(done.join(', ') || 'No CLIs to update', { ms: 6000 });
+      loadCatalog(true); loadModels(); S.otherModels = null;
+    } catch (err) { toast(err.message); }
+    b.disabled = false; return;
+  }
   if (e.target.closest('#setRecheck')) { loadModels({ recheck: true }); toast('Checking models in the background'); return; }
   if (setBox && e.target.closest('#setSave')) {
     try { const r = await postJSON('/api/settings?provider=' + encodeURIComponent(setId), { text: setBox.querySelector('#setText').value }); storeProvSettings(setId, r.text); toast('Settings file saved'); await provSettingsSaved(setId); }
