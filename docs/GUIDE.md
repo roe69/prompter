@@ -74,9 +74,13 @@ an **Install** button there (see [Installing tools](#installing-tools)).
   OpenRouter, Venice, Moonshot, SiliconFlow, Novita). Providers with neither
   (OpenAI, Google, xAI, Mistral, Groq, local models, Gemini CLI) show what
   their chats used over the last 7 days: the cost at API prices where it is
-  priced (under a cent shows as <$0.01), else the tokens. Click the footer for
-  the details.
-  Some services show more with an admin key, which you can add under the
+  priced (under a cent shows as <$0.01), else the tokens.
+- **Accounts menu**: click a provider in the sidebar footer for its usage in
+  full and its account: **Switch account** and **Sign out** for an agent CLI, the
+  API key and base URL for an API or local model. Every other provider that is
+  on is listed there too.
+- **Admin keys**:
+  some services show more usage with an admin key, which you can add under the
   provider's **More settings** in Settings, Providers. It's optional and
   stored like the API key (encrypted with your system keychain when there is
   one). OpenAI: your organization's spend this month and its monthly limit in
@@ -278,7 +282,8 @@ cache (the cache warning says so before you send).
 
 **Settings, Providers** lists where your models can come from. At the first
 start the agent CLIs found on your computer are on; everything else is off
-until you turn it on. Open a provider's card to see
+until you turn it on. (For the ones that are on, a click on the sidebar footer
+gets you to the account, key and base URL faster.) Open a provider's card to see
 what it needs, install or set that up, then turn it on.
 
 - **Agent CLIs** (Claude Code, Codex CLI, Gemini CLI): the card shows whether the CLI was found and whether you are signed in,

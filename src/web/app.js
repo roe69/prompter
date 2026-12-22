@@ -830,7 +830,7 @@ function limitRow(w, title) {
 }
 // Both sources are already 0..100 (the server normalizes on ingest), so percents are never rescaled here.
 // The footer shows each window as one compact line (short label, thin bar, %); the full rows with
-// reset times and calibration are in the popover (#limitsPop, opened by clicking the summary).
+// reset times and calibration are in the popover (#limitsPop, opened by clicking a provider's line).
 const usageWindows = () => { const plan = S.plan?.limits?.length ? S.plan : null; return { plan, ws: plan ? plan.limits : (S.limits?.windows || []), at: plan ? plan.at : S.limits?.at }; };
 const shortLabel = w => String(w.label || w.short || '').replace(/^Current\s+/i, '').replace(/\s*\(.*\)$/, '') || '?';
 // One entry per provider that has figures: the provider of the open chat from what this window
@@ -903,7 +903,7 @@ name: k ? shortLabel(w).replace(head, '').replace(new RegExp(`^\\s*${GL.dot}\\s*
       const figs = ws.map(x => `<span class="lfig${x.w.active ? ' active' : ''}"><span class="ln">${esc(x.name)}</span><span class="lp ${cls(x.pct)}">${x.pct}%</span></span>`).join('');
       const gone = windowElapsed(g.ws[0]);
       const title = ws.map(x => `${u.name}, ${x.w.label}: ${x.pct}% used`).join('\n') + (g.at ? `\n${until(g.at)} (${new Date(end).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })})${gone != null ? `, ${Math.round(gone * 100)}% of the time gone` : ''}` : '');
-      html += `<span class="lgrp" title="${esc(title)}"><span class="lrow"><span class="lfigs">${figs}</span>${g.at ? `<span class="lr">${end > Date.now() ? esc(leftShort(end - Date.now())) : 'now'}</span>` : ''}</span></span>`;
+      html += `<span class="lgrp" data-prov="${esc(u.id)}" title="${esc(title)}"><span class="lrow"><span class="lfigs">${figs}</span>${g.at ? `<span class="lr">${end > Date.now() ? esc(leftShort(end - Date.now())) : 'now'}</span>` : ''}</span></span>`;
     }
     const bal = u.limits.filter(isBalance), sps = u.limits.filter(isSpent);
     if (bal.length || sps.length) {
@@ -912,29 +912,29 @@ name: k ? shortLabel(w).replace(head, '').replace(new RegExp(`^\\s*${GL.dot}\\s*
       const left = [bal.length ? `${u.name}: ${bal.map(w => `${balanceText(w)}${w.label && w.label !== w.currency ? ' ' + w.label.toLowerCase() : ''}`).join(', ')} left` : '',
         ...sps.map(sp => sp.period === 'month' ? `${u.name}: ${spentText(sp)} spent this month${sp.account ? ', whole account' : ''}` : `${u.name}: ${spentText(sp)} used in the last 7 days (${sp.replies} repl${sp.replies === 1 ? 'y' : 'ies'}${sp.amount > 0 ? ', API prices' : ''})`)].filter(Boolean).join('\n');
       const figs = [...bal.map(balanceText), ...sps.map(sp => `${spentText(sp)}/${spentPer(sp)}`)];
-      bals.push(`<span class="lbal" title="${esc(left)}"><span class="ln">${esc(who)}</span><span class="lp">${esc(figs.join(` ${GL.dot} `))}</span></span>`);
+      bals.push(`<span class="lbal" data-prov="${esc(u.id)}" title="${esc(left)}"><span class="ln">${esc(who)}</span><span class="lp">${esc(figs.join(` ${GL.dot} `))}</span></span>`);
     }
   }
   if (bals.length) html += `<span class="lbals">${bals.join('')}</span>`;
-  el.innerHTML = html || '<span class="lmini empty">Usage appears after a reply</span>';
+  el.innerHTML = html || '<span class="lmini empty">Accounts and usage</span>';
   fitLimits();
   if (!fitLimits.ro && window.ResizeObserver) (fitLimits.ro = new ResizeObserver(fitLimits)).observe(el);
   el.title = ''; el.removeAttribute('data-tip'); // each tile carries its own
   $('.limwrap').hidden = CFG.showLimits === false;
   if (menuOpen('limitsPop')) renderLimitsPop();
 }
-function renderLimitsPop() {
-  const list = usageList();
+// One provider's figures in full, for its row in the accounts menu ('' when it has none yet).
+function usageRowsHtml(id) {
+  const u = usageList().find(x => x.id === id); if (!u) return '';
   let html = '';
-  if (!list.length) html += `<div class="lh"><span>Usage</span><span></span></div><div class="note">Appears after your next reply.</div>`;
-  for (const u of list) {
-    html += `<div class="lh"><span>${esc(u.name)}</span><span>${u.at ? 'updated ' + ago(u.at) + (ago(u.at) === 'now' ? '' : ' ago') : ''}</span></div>`;
-    for (const w of u.limits) html += isSpent(w) ? `<div class="lim" title="${w.account ? 'Whole account' : `Counted from your chats${w.amount > 0 ? ', API prices' : ''}`}"><span class="ln">${esc(spentWhat(w))}</span><span class="lp">${esc(spentText(w))}${w.amount > 0 && w.tokens ? ` ${GL.dot} ${esc(fmtK(Math.round(w.tokens)))} tok` : ''}</span></div>`
-      : isBalance(w) ? `<div class="lim"><span class="ln">${esc(w.label || 'Balance')} left</span><span class="lp">${esc(balanceText(w))}</span></div>` : limitRow(w, u.plan ? (w.usdPerPercent ? `${GL.approx}${money(w.usdPerPercent)} per 1%` : 'Calibrating') : '');
-    if (u.plan) html += `<div class="lcal">${u.limits.map(w => `<div><span>${esc(w.label)}</span><span>${w.usdPerPercent ? `${GL.approx}${money(w.usdPerPercent)} per 1%` : 'calibrating'}</span></div>`).join('')}</div>`;
-  }
-  $('#limitsPop').innerHTML = html;
+  html += `<div class="lh"><span>Usage</span><span>${u.at ? 'updated ' + ago(u.at) + (ago(u.at) === 'now' ? '' : ' ago') : ''}</span></div>`;
+  for (const w of u.limits) html += isSpent(w) ? `<div class="lim" title="${w.account ? 'Whole account' : `Counted from your chats${w.amount > 0 ? ', API prices' : ''}`}"><span class="ln">${esc(spentWhat(w))}</span><span class="lp">${esc(spentText(w))}${w.amount > 0 && w.tokens ? ` ${GL.dot} ${esc(fmtK(Math.round(w.tokens)))} tok` : ''}</span></div>`
+    : isBalance(w) ? `<div class="lim"><span class="ln">${esc(w.label || 'Balance')} left</span><span class="lp">${esc(balanceText(w))}</span></div>` : limitRow(w, u.plan ? (w.usdPerPercent ? `${GL.approx}${money(w.usdPerPercent)} per 1%` : 'Calibrating') : '');
+  if (u.plan) html += `<div class="lcal">${u.limits.map(w => `<div><span>${esc(w.label)}</span><span>${w.usdPerPercent ? `${GL.approx}${money(w.usdPerPercent)} per 1%` : 'calibrating'}</span></div>`).join('')}</div>`;
+  return html;
 }
+// The accounts menu over the footer: every provider that is on, the clicked one open (providers.js).
+function renderLimitsPop() { ProvidersUI.drawMenu(usageRowsHtml); }
 // Lifetime usage (GET /api/stats): spend, tokens, replies, turns, every model, plan percent.
 const bigNum = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n || 0));
 const usd2 = n => '$' + (n >= 100 ? Math.round(n).toLocaleString() : (n || 0).toFixed(2));
@@ -1074,7 +1074,7 @@ function renderAccount() {
   const pv = PROV(), hasAuth = !!pv.capabilities.auth;
   const email = !hasAuth ? pv.displayName : a?.email || (a?.loggedIn ? `Signed in to ${pv.displayName}` : S.auth ? 'Not signed in' : '...');
   const sub = [S.catalog?.subscriptionType, a?.authMethod].filter(Boolean).join(` ${GL.dot} `);
-  // One button: accounts, sign-in and plan usage live in Settings > Providers, per provider.
+  // Accounts and sign-in: the footer's menu (openAccounts), and Settings > Providers.
   $('#account').innerHTML = `<button class="iconbtn${watchCounting.busy ? ' counting' : ''}" id="statsBtn" data-stats title="Stats: lifetime spend, tokens, replies, models and plan use" aria-label="Stats"><svg class="i" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-11"/></svg></button><button class="iconbtn" id="acctSettings" title="${esc('Settings\n' + pv.displayName + (hasAuth ? ': ' + email : '') + (sub ? ` ${GL.dot} ` + sub : ''))}" aria-label="Settings">${icon('gear')}</button>`;
   $('#acctSettings').onclick = () => openSettings();
   renderSignin();
@@ -3701,9 +3701,17 @@ function placeMenu(m) {
   m.style.bottom = up ? `calc(100% + ${gap}px)` : 'auto';
   m.style.maxHeight = Math.max(160, up ? above : below) + 'px';
 }
+function openAccounts(prov) { toggleMenu('limitsPop', true); ProvidersUI.openMenu(prov || provId()); }
 for (const id of MENUS) {
   const btn = $('#' + id).previousElementSibling;
-  btn.addEventListener('click', e => { e.stopPropagation(); toggleMenu(id); });
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (id !== 'limitsPop') return toggleMenu(id);
+    // The provider whose figures were clicked; another one's while the menu is open switches to it.
+    const prov = e.target.closest('[data-prov]')?.dataset.prov || provId(), same = ProvidersUI.menuProvider() === prov;
+    if (menuOpen(id) && same) return toggleMenu(id, false);
+    openAccounts(prov);
+  });
   $('#' + id).addEventListener('click', e => e.stopPropagation());
 }
 document.addEventListener('click', e => { if (!e.target.closest('.menu') && !e.target.closest('.pill') && !e.target.closest('#limits')) closeMenus(); });
@@ -5122,8 +5130,8 @@ const NATIVE = {
   },
   context: () => { if (S.current) loadContext(S.current, true); return nativeMenu('ctxMenu', !!S.current && $('#ctxBtn').style.display !== 'none'); },
   cost: () => nativeMenu('ctxMenu', !!S.current && $('#ctxBtn').style.display !== 'none'),
-  usage: () => nativeMenu('limitsPop', !!$('#limits')?.offsetParent),
-  status: () => nativeMenu('limitsPop', !!$('#limits')?.offsetParent),
+  usage: () => { if (!$('#limits')?.offsetParent) return false; setTimeout(openAccounts, 0); return true; },
+  status: () => { if (!$('#limits')?.offsetParent) return false; setTimeout(openAccounts, 0); return true; },
   stats: () => { openStats(); return true; },
   config: () => { openSettings(); return true; },
   settings: () => { openSettings(); return true; },
@@ -6397,14 +6405,14 @@ async function openTerminal({ kind = 'agent', label, then, provider, install, on
   requestAnimationFrame(S.doFit);
   // One install at a time: a second click shows the one that is running instead of ending it.
   if (kind === 'install' && S.term && !S.term.done && S.term.kind === 'install') { if (S.term.install.tool !== install.tool) toast('Another install is still running'); return; }
-  if (kind !== 'install' && S.term && !S.term.done && S.term.kind === kind && S.term.sessionId === sessionId && (sessionId || S.term.cwd === cwd)) { if (then) sendToTerm(then); return; }
+  if (kind !== 'install' && S.term && !S.term.done && S.term.kind === kind && (kind === 'agent' || S.term.provider === tp.id) && S.term.sessionId === sessionId && (sessionId || S.term.cwd === cwd)) { if (then) sendToTerm(then); return; }
   if (S.term && !S.term.done) await killTerm();
   t.reset();
   const extra = kind === 'agent' ? settingsBody() : {};
   let data;
   try { data = await postJSON('/api/term', { ...extra, kind, sessionId, cwd, cols: t.cols, rows: t.rows, ...(kind === 'install' ? { tool: install.tool, method: install.method } : kind === 'agent' ? {} : { provider: tp.id }) }); }
   catch (e) { t.write(`\r\n\x1b[31m${e.message}\x1b[0m\r\n`); return; }
-  const term = { id: data.termId, kind, sessionId, cwd: data.cwd || cwd, done: false, gotOutput: false, queued: then || null, install: install || null, onExit: onExit || null, fromSettings: !!fromSettings };
+  const term = { id: data.termId, kind, provider: tp.id, label: label || null, sessionId, cwd: data.cwd || cwd, done: false, gotOutput: false, queued: then || null, install: install || null, onExit: onExit || null, fromSettings: !!fromSettings };
   if (kind === 'install') { label = `${data.label}  ${GL.dot}  ${data.command}`; t.write(`\x1b[2m$ ${data.command}\x1b[0m\r\n`); }
   S.term = term;
   if (sessionId) { CFG.instrApplied[sessionId] = curInstr(); saveCfg(); }
@@ -6461,7 +6469,7 @@ function sendToTerm(text) {
   postJSON(`/api/term/${id}/input`, { data: text }).then(() => setTimeout(() => postJSON(`/api/term/${id}/input`, { data: '\r' }), 150)).catch(() => {});
 }
 async function killTerm() { if (!S.term || S.term.done) return; await postJSON(`/api/term/${S.term.id}/kill`).catch(() => {}); S.term.done = true; S.term.es?.close(); }
-$('#termRestart').onclick = async () => { const was = S.term, k = was?.kind || 'agent'; await killTerm(); S.term = null; openTerminal({ kind: k, install: was?.install, onExit: was?.onExit }); };
+$('#termRestart').onclick = async () => { const was = S.term, k = was?.kind || 'agent'; await killTerm(); S.term = null; openTerminal({ kind: k, ...(k === 'login' || k === 'logout' ? { provider: was.provider, label: was.label, fromSettings: was.fromSettings } : {}), install: was?.install, onExit: was?.onExit }); };
 $('#termKill').onclick = async () => { const c = window.CMEndConfirm && CMEndConfirm(); if (c && !(await confirmDialog(c))) return; killTerm(); };
 
 // Provider-specific labels, so the UI doesn't hardcode one agent.

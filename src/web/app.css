@@ -1010,7 +1010,24 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: 
 .lmini .lbar span { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
 .lmini .lbar span.warm { background: var(--warn); } .lmini .lbar span.hot { background: var(--err); }
 .lmini .lp { text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; color: var(--text2); }
-#limitsPop { min-width: 270px; left: -72px; padding: 10px 12px; font-size: 12px; }
+#limitsPop { width: min(340px, calc(100vw - 24px)); left: -72px; padding: 6px; font-size: 12px; }
+/* Accounts menu: one row per provider, the open one with its usage, sign-in or key, and address. */
+.acctp.open { background: var(--inset); border-radius: var(--pr-radius-sm); }
+.acctph { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: var(--pr-radius-sm); text-align: left; }
+.acctph:hover, .acctph:focus-visible { background: var(--hover); }
+.acctph .chev { width: 13px; height: 13px; flex: none; color: var(--muted); transition: transform .12s; }
+.acctp.open .acctph .chev { transform: rotate(90deg); }
+.acctph .provname { display: flex; align-items: baseline; gap: 8px; }
+.acctph .provname b { flex: none; font-weight: 500; }
+.acctph .provname small { flex: 1; min-width: 0; text-align: right; }
+.acctbody { display: flex; flex-direction: column; gap: 10px; padding: 4px 8px 10px; }
+.acctbody .acctuse:empty { display: none; }
+.acctbody .pstatus { font-size: 12px; }
+.acctbody .pfields { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.acctbody .pfields > label { padding-top: 4px; color: var(--text2); }
+.acctbody .pacts { display: flex; flex-wrap: wrap; gap: 5px; }
+.acctbody .pacts .pill { padding: 0 7px; gap: 5px; font-size: 12px; }
+.acctbody .pkey .pill { height: auto; }
 #limitsPop .lh { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 6px; }
 #account { flex: none; gap: 2px; padding: 0; }
 .pusage { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }

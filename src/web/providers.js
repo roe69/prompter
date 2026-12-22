@@ -11,12 +11,11 @@
   const PS = { list: [], defaultProvider: null, open: new Set(), more: new Set(), status: {}, loading: new Set(), models: {}, tools: [], method: {} };
 
   async function loadTools() { try { PS.tools = (await getJSON('/api/install')).tools || []; } catch {} }
-  async function load() {
-    const tools = loadTools();
+  async function loadList() {
     try { const r = await getJSON('/api/providers'); PS.list = r.providers; PS.defaultProvider = r.defaultProvider; }
     catch (e) { PS.error = e.message; }
-    await tools;
   }
+  async function load() { await Promise.all([loadTools(), loadList()]); }
   const byId = id => PS.list.find(p => p.id === id);
   const dot = () => ` ${GL.dot} `;
 
@@ -151,7 +150,87 @@
     </section>`;
   }
 
+  // ---- the accounts menu: a click on a provider in the sidebar footer (#limitsPop, drawn by
+  // renderLimitsPop in app.js). One row per provider that is on, the open one with its usage, its
+  // sign-in or key, and its base URL. The buttons and fields are the Settings card's own.
+  let menuProv = null; // the open row
+  const menuEl = () => { const m = $('#limitsPop'); return m && m.classList.contains('on') ? m : null; };
+  // Text not saved yet, or the caret in a field: the fields are left alone by a redraw.
+  const menuEditing = m => [...m.querySelectorAll('input')].some(i => i === document.activeElement || i.value !== i.defaultValue);
+  function menuSub(p) {
+    const s = PS.status[p.id];
+    if (p.kind !== 'api') return s ? (!s.detect?.installed ? 'Not installed' : p.capabilities.auth ? (s.auth?.json && s.auth.json.loggedIn !== false ? s.auth.json.email || 'Signed in' : 'Not signed in') : 'Installed') : '';
+    if (!canUse(p)) return 'No key yet';
+    let host = ''; try { host = new URL(p.settings.baseUrl || p.fields.find(f => f.key === 'baseUrl')?.placeholder).host; } catch {}
+    return host;
+  }
+  function menuBody(p) {
+    const api = p.kind === 'api', s = PS.status[p.id], acts = [];
+    const signedIn = !!s?.auth?.json && s.auth.json.loggedIn !== false;
+    if (!api && s && !s.detect?.installed) { /* its install button is in the status */ }
+    else if (!api && p.capabilities.auth) {
+      acts.push(`<button class="pill" data-provauth="login">${icon('login')}${signedIn ? 'Switch account' : 'Sign in'}</button>`);
+      if (signedIn && p.authCommands?.logout) acts.push(`<button class="pill" data-provauth="logout">${icon('logout')}Sign out</button>`);
+    } else if (!api) acts.push('<span class="note">Sign in from a chat\'s Terminal view.</span>');
+    const fields = api ? ['apiKey', 'baseUrl'].map(k => p.fields.find(f => f.key === k)).filter(f => f && !(p.keyless && f.type === 'secret')) : [];
+    if (api) acts.push(`<button class="pill" data-provcheck="1">${icon('refresh')}Test connection</button>`);
+    acts.push(`<button class="pill" data-provsettings="1">${icon('gear')}Settings</button>`);
+    return `<div class="pstatus">${statusHtml(p)}</div>${fields.length ? `<div class="pfields">${fields.map(f => fieldHtml(p, f)).join('')}</div>` : ''}<div class="acctrow pacts">${acts.join('')}</div>`;
+  }
+  /** Draw the menu. usageHtml(id): the provider's usage rows. */
+  function drawMenu(usageHtml) {
+    const m = menuEl(); if (!m) return;
+    const list = PS.list.filter(p => p.enabled), keep = m.querySelector('.acctp.open');
+    if (!list.length) { m.innerHTML = drawMenu.last = `<div class="note">${PS.error ? esc(PS.error) : 'Loading...'}</div>`; return; }
+    if (keep && keep.dataset.prov === menuProv && menuEditing(m)) {
+      for (const p of list) { const el = m.querySelector(`.acctp[data-prov="${CSS.escape(p.id)}"] .provname small`); if (el) el.textContent = menuSub(p); }
+      const p = byId(menuProv);
+      drawMenu.last = null;
+      keep.querySelector('.acctuse').innerHTML = usageHtml(menuProv);
+      if (p) keep.querySelector('.pstatus').innerHTML = statusHtml(p);
+      return;
+    }
+    // The row that has the keyboard keeps it.
+    const focus = m.contains(document.activeElement) ? document.activeElement.closest('.acctp')?.dataset.prov : null;
+    const html = list.map(p => {
+      const open = p.id === menuProv;
+      return `<div class="acctp${open ? ' open' : ''}" data-prov="${esc(p.id)}">
+        <button class="acctph" data-acctopen="1" aria-expanded="${open}"><span class="provname"><b>${esc(p.displayName)}</b><small>${esc(menuSub(p))}</small></span>${icon('chev', 'i chev')}</button>
+        ${open ? `<div class="acctbody"><div class="acctuse">${usageHtml(p.id)}</div>${menuBody(p)}</div>` : ''}
+      </div>`;
+    }).join('') + `<button class="mi acctadd" data-provsettings="1">${icon('plus')}<span class="mt"><b>Add a provider</b></span></button>`;
+    // Unchanged: left alone, so a button is not replaced between the press and release of a click.
+    if (m.innerHTML && drawMenu.last === html) return;
+    const top = m.scrollTop;
+    m.innerHTML = drawMenu.last = html; m.scrollTop = top;
+    if (focus) m.querySelector(`.acctp[data-prov="${CSS.escape(focus)}"] .acctph`)?.focus();
+  }
+  const refreshMenu = () => { if (menuEl()) renderLimitsPop(); };
+  /** The menu opened on a provider: draw what is known, then ask again who is signed in. */
+  async function openMenu(id) {
+    menuProv = id; refreshMenu();
+    await loadList();
+    if (!menuEl()) return;
+    refreshMenu();
+    for (const p of PS.list) if (p.enabled && !PS.loading.has(p.id) && (p.id === menuProv || (p.kind !== 'api' && !PS.status[p.id]))) check(p.id);
+  }
+  // The menu keeps its clicks to itself (app.js), so they are taken here.
+  $('#limitsPop').addEventListener('click', e => {
+    const card = e.target.closest('.acctp');
+    if (e.target.closest('[data-provsettings]')) { closeMenus(); openSettings(card?.dataset.prov); return; }
+    if (e.target.closest('[data-acctopen]')) {
+      const id = card.dataset.prov;
+      menuProv = menuProv === id ? null : id;
+      $('#limitsPop').querySelectorAll('input').forEach(i => { i.value = i.defaultValue; });
+      refreshMenu();
+      if (menuProv) check(id);
+      return;
+    }
+    onClick(e);
+  });
+
   function redraw(id) {
+    refreshMenu();
     const sec = $('#provSection'); if (!sec) return;
     if (id) { const card = sec.querySelector(`.prov[data-prov="${CSS.escape(id)}"]`), p = byId(id); if (card && p) { card.outerHTML = cardHtml(p); return; } }
     sec.outerHTML = html();
@@ -159,9 +238,10 @@
   async function check(id, refresh) {
     const p = byId(id); if (!p) return;
     PS.loading.add(id);
+    refreshMenu();
     const el = $(`#pstatus-${CSS.escape(id)}`); if (el && !PS.status[id]) el.innerHTML = statusHtml(p);
     try { PS.status[id] = await getJSON(`/api/providers/${id}/status${refresh ? '?refresh' : ''}`); } catch (e) { PS.status[id] = { detect: { installed: false, error: e.message }, status: { ok: false, error: e.message } }; }
-    PS.loading.delete(id);
+    PS.loading.delete(id); refreshMenu();
     // The model list for the "Default model" field's suggestions.
     if (p.enabled && (!PS.models[id] || refresh)) { try { PS.models[id] = ((await getJSON(`/api/models?provider=${encodeURIComponent(id)}`)).models || []).map(m => m.id).slice(0, 300); } catch {} }
     if (document.activeElement?.closest?.(`.prov[data-prov="${CSS.escape(id)}"] .pfields`) && $(`#pstatus-${CSS.escape(id)}`)) {
@@ -184,6 +264,7 @@
   }
   function auth(id, what) {
     const p = byId(id); if (!p) return;
+    closeMenus();
     const go = () => { const fromSettings = $('#setModal').classList.contains('on'); $('#setModal').classList.remove('on'); openTerminal({ kind: what, provider: id, fromSettings, label: `${what === 'login' ? 'Sign in to' : 'Sign out of'} ${p.displayName}${what === 'login' ? ' (finish in your browser if it opens)' : ''}` }); };
     if (what === 'login') return go();
     confirmDialog({ title: `Sign out of ${p.displayName}?`, body: `Signs ${p.cliName} out on this computer (runs its own logout in a terminal).`, ok: 'Sign out', danger: true }).then(ok => { if (ok) go(); });
@@ -197,12 +278,16 @@
     if (onScreen && byId(id)) check(id, true);
   }
 
-  document.addEventListener('click', async e => {
+  const CARD = '#provSection .prov:not(.ptool), #limitsPop .acctp';
+  // A saved key leaves its field, so the redraw shows the new state.
+  const emptied = inp => { inp.value = ''; inp.blur(); };
+  document.addEventListener('click', onClick);
+  async function onClick(e) {
     // Install buttons (provider cards and the tools list) and the tools list's own "Check again".
-    const ins = e.target.closest('#provSection [data-install]');
-    if (ins) { installTool(ins.dataset.install, ins.dataset.method || null); return; }
+    const ins = e.target.closest('#provSection [data-install], #limitsPop [data-install]');
+    if (ins) { closeMenus(); installTool(ins.dataset.install, ins.dataset.method || null); return; }
     if (e.target.closest('#provSection [data-toolscheck]')) { await loadTools(); redraw(); return; }
-    const card = e.target.closest('#provSection .prov:not(.ptool)'); if (!card) return;
+    const card = e.target.closest(CARD); if (!card) return;
     const id = card.dataset.prov, p = byId(id); if (!p) return;
     if (e.target.closest('[data-provon]')) return; // the change event handles it
     if (e.target.closest('[data-provopen]')) {
@@ -221,7 +306,7 @@
     if (e.target.closest('[data-pkeysave]')) {
       const inp = card.querySelector('[data-pkey]'), key = inp.value.trim();
       if (!key) { inp.focus(); return; }
-      if (await post(id, p.enabled ? { apiKey: key } : { apiKey: key, enabled: true }, p.enabled ? 'Key saved' : `Key saved. ${p.displayName} is on`)) { delete PS.status[id]; redraw(id); check(id, true); }
+      if (await post(id, p.enabled ? { apiKey: key } : { apiKey: key, enabled: true }, p.enabled ? 'Key saved' : `Key saved. ${p.displayName} is on`)) { emptied(inp); delete PS.status[id]; redraw(id); check(id, true); }
       return;
     }
     if (e.target.closest('[data-pkeydel]')) { if (await post(id, { apiKey: null }, 'Key removed')) { delete PS.status[id]; redraw(id); check(id, true); } return; }
@@ -233,19 +318,21 @@
       return;
     }
     if (e.target.closest('[data-padmindel]')) { if (await post(id, { adminKey: null }, 'Admin key removed')) { redraw(id); if (window.loadUsage) loadUsage(true); } }
-  });
+  }
   // <details> does not bubble its toggle: remember which cards have "More settings" open across redraws.
   document.addEventListener('toggle', e => { const d = e.target; if (!d.matches?.('#provSection [data-pmore]')) return; const id = d.closest('.prov')?.dataset.prov; if (id) PS.more[d.open ? 'add' : 'delete'](id); }, true);
   document.addEventListener('keydown', e => {
+    // Escape in the accounts menu drops what was typed: closing it would save the field.
+    if (e.key === 'Escape' && e.target.matches?.('#limitsPop input')) { e.preventDefault(); e.stopPropagation(); e.target.value = e.target.defaultValue; e.target.blur(); closeMenus(); return; }
     if (e.key !== 'Enter') return;
-    if (e.target.matches?.('#provSection [data-pkey]')) { e.preventDefault(); e.target.closest('.prov').querySelector('[data-pkeysave]').click(); }
+    if (e.target.matches?.('#provSection [data-pkey], #limitsPop [data-pkey]')) { e.preventDefault(); e.target.closest('.prov, .acctp').querySelector('[data-pkeysave]').click(); }
     else if (e.target.matches?.('#provSection [data-padmin]')) { e.preventDefault(); e.target.closest('.prov').querySelector('[data-padminsave]').click(); }
   });
   document.addEventListener('change', async e => {
     // Another way to install: show its command before anything runs.
-    const im = e.target.closest('#provSection [data-installm]');
-    if (im) { PS.method[im.dataset.installm] = im.value; const st = im.closest('.pstatus'), p = st && byId(st.id.replace(/^pstatus-/, '')); if (p) st.innerHTML = statusHtml(p); else redraw(); return; }
-    const card = e.target.closest('#provSection .prov:not(.ptool)'); if (!card) return;
+    const im = e.target.closest('#provSection [data-installm], #limitsPop [data-installm]');
+    if (im) { PS.method[im.dataset.installm] = im.value; const st = im.closest('.pstatus'), p = st && byId(st.closest('[data-prov]')?.dataset.prov); if (p) st.innerHTML = statusHtml(p); else redraw(); return; }
+    const card = e.target.closest(CARD); if (!card) return;
     const id = card.dataset.prov, p = byId(id); if (!p) return;
     if (e.target.matches('[data-provon]')) {
       const on = e.target.checked;
@@ -256,7 +343,7 @@
     const f = e.target.closest('[data-pf]');
     if (f) {
       const key = f.dataset.pf, v = f.tagName === 'TEXTAREA' ? f.value.split('\n').map(x => x.trim()).filter(Boolean) : f.value.trim();
-      if (await post(id, { settings: { [key]: v } }, 'Saved')) { p.settings = byId(id).settings; if (['bin', 'baseUrl', 'keyEnv'].includes(key)) check(id, true); }
+      if (await post(id, { settings: { [key]: v } }, 'Saved')) { f.defaultValue = f.value; p.settings = byId(id).settings; if (['bin', 'baseUrl', 'keyEnv'].includes(key)) check(id, true); }
       else if (f.tagName === 'SELECT') f.value = byId(id).settings[key] ?? f.options[0].value;
     }
   });
@@ -276,5 +363,5 @@
     for (const p of PS.list) if (p.enabled && !PS.status[p.id] && !PS.loading.has(p.id)) check(p.id);
   }
 
-  window.ProvidersUI = { load, html, afterRender, auth, forget, open: id => { PS.open.add(id); }, list: () => PS.list };
+  window.ProvidersUI = { load, openMenu, drawMenu, menuProvider: () => menuProv, html, afterRender, auth, forget, open: id => { PS.open.add(id); }, list: () => PS.list };
 })();

@@ -4,6 +4,14 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Click a provider at the bottom left to manage its account there: sign in, switch account or sign out of an agent CLI, or change an API provider's key and base URL. The menu lists every provider that is on, with its usage.
+
+### Fixed
+
+- Signing in to a second provider while another sign-in is open starts the right one, and Restart in a sign-in terminal repeats that provider's sign-in.
+
 ## [0.1.64]
 
 ### Fixed
