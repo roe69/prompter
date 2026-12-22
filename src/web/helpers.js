@@ -192,6 +192,14 @@ var PDiff = (() => {
 // A shell command that waits: how long, so the status line can count down instead of only saying
 // that the command runs.
 const PWait = (() => {
+  // A progress message can be followed by a long silent tool call with no tool
+  // event. Only live text is evidence that the provider is still writing.
+  function workStatus(work, verb, left, lastTextAt, now) {
+    if (left) return `Waiting (${duration(left)} left)`;
+    if (work === 'Writing' && (lastTextAt == null || now - lastTextAt >= 5000)) return 'Waiting for output';
+    return !work || work === 'Thinking' ? (verb || 'Thinking') : work;
+  }
+
   const UNIT = { s: 1, m: 60, h: 3600, d: 86400 };
   /**
    * Seconds a command spends in `sleep` (or PowerShell's Start-Sleep) before anything after it
@@ -356,7 +364,7 @@ const PWait = (() => {
     if (job) return { id: null, slug, job };
     return typeof inp.url === 'string' && /\/actions\/(runs|jobs)\/\d/.test(inp.url) ? ghRun(inp.url) : null;
   }
-  return { sleepSeconds, duration, ghRun, ghRunInput };
+  return { workStatus, sleepSeconds, duration, ghRun, ghRunInput };
 })();
 // ---------- links to files on this computer ----------
 // A reply's Markdown link may name a local file instead of a web page: `[notes](docs/notes.md)`,

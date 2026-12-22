@@ -2845,6 +2845,7 @@ function onDelta(ev) {
   if (S.replaying) { S.work = ev.kind === 'text' ? 'Writing' : 'Thinking'; return; }
   if (ev.kind === 'start' || !S.live) S.live = { text: '', thinking: '', textEl: null, thinkEl: null };
   if (ev.kind === 'start') { setWork('Thinking'); return; }
+  if (ev.kind === 'text' && ev.text) S.live.lastTextAt = Date.now();
   setWork(ev.kind === 'text' ? 'Writing' : 'Thinking');
   if (ev.kind === 'text') S.live.text += ev.text; else if (ev.kind === 'thinking') S.live.thinking += ev.text || '';
   if (!(ev.kind === 'text' ? S.live.textEl || S.live.text.trim() : S.live.thinkEl || S.live.thinking.trim())) return;
@@ -3483,12 +3484,12 @@ function renderWork() {
   $('#working').hidden = workIsAgents();
   if (S.waiting && $('#working')?.classList.contains('waiting')) { t.textContent = waitingText(); t.title = [...S.bg.values()].map(x => x.label).join('\n'); workRuns([...[...S.bg.values()].map(x => x.run), ...turnRunRefs()]); return; }
   workRuns(turnRunRefs());
-  const secs = S.startedAt ? Math.round((Date.now() - S.startedAt) / 1000) : 0;
-  const left = sleepLeft();
-  const w = left ? `Waiting (${PWait.duration(left)} left)` : !S.work || S.work === 'Thinking' ? (S.verb || 'Thinking') : S.work;
+  const now = Date.now();
+  const secs = S.startedAt ? Math.round((now - S.startedAt) / 1000) : 0;
+  const w = PWait.workStatus(S.work, S.verb, sleepLeft(), S.live?.lastTextAt, now);
   const n = liveTokens();
   const tok = n ? ` ${GL.dot} ${GL.down} ${TOK.exact && !TOK.chars ? '' : '~'}${n < 1000 ? n : (n / 1000).toFixed(n < 10000 ? 1 : 0) + 'k'} tokens` : '';
-  t.textContent = `${w}...` + (secs ? `  ${PWait.duration(secs)}` : '') + tok;
+  t.textContent = `${w}...` + (secs ? `  ${PWait.duration(secs)} elapsed` : '') + tok;
   t.title = n ? 'Output tokens of this reply so far' + (TOK.exact ? '' : ' (estimated until the provider reports them)') : '';
 }
 // The chips of the runs a status line is about: each run once, every one of them.

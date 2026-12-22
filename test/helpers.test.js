@@ -158,6 +158,19 @@ test('ghRunInput: the run a tool call is about', () => {
   assert.strictEqual(H.ghRunInput(null), null);
 });
 
+test('workStatus: a progress message does not leave a long-running turn writing', () => {
+  const at = 10000, later = at + (44 * 60 + 55) * 1000;
+  const writing = (last, now) => H.workStatus('Writing', 'Thinking', 0, last, now);
+  assert.strictEqual(writing(at, at + 4999), 'Writing');
+  assert.strictEqual(writing(at, at + 5000), 'Waiting for output');
+  assert.strictEqual(writing(at, later), 'Waiting for output');
+  assert.strictEqual(writing(undefined, later), 'Waiting for output'); // replayed text
+  assert.strictEqual(writing(later, later), 'Writing');
+  assert.strictEqual(H.workStatus('Running tests', '', 0, at, later), 'Running tests');
+  assert.strictEqual(H.workStatus('Thinking', 'Planning', 0, at, later), 'Planning');
+  assert.strictEqual(H.workStatus('Writing', '', 10, at, later), 'Waiting (10s left)');
+});
+
 test('sleepSeconds: the time a command spends waiting, when the text says it', () => {
   assert.strictEqual(H.sleepSeconds("sleep 580; timeout 60 ssh -o BatchMode=yes mac-arm 'date'"), 580);
   assert.strictEqual(H.sleepSeconds('sleep 30 && gh run view 1'), 30);
