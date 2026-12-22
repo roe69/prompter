@@ -247,7 +247,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     closePop();
     if (gitOn()) {
       if (G.mode === 'git') document.title = (cur() ? cur().name + ' ' + GL.dot + ' ' : '') + 'Git ' + GL.dot + ' Prompter';
-      if (!G.loaded) loadRepos(); else { renderSide(); render(); refreshRepo(); }
+      if (!G.loaded) loadRepos(); else { renderSide(); render(); refreshRepo(); if (Date.now() - reposAt > 15000) loadRepos(); } // not kept up to date behind the chat
       loadAccounts();
     } else if (G.mode === 'prompt') document.title = S.meta?.title ? `${S.meta.title} ${GL.dot} Prompter` : 'Prompter';
     syncGitBtn(); prime(); syncWatch(); ws()?.sync();
@@ -264,7 +264,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     // Git comes up on the repository in front (the Code view's, else the session's).
     const p = on && v === 'git' ? ws()?.gitTarget() || (S.current && repoForCwd(S.cwd) ? S.cwd : null) : null;
     setMode(first, [...set].filter(x => x !== first));
-    if (p) openRepoAt(p);
+    if (p) { ws()?.auto(p); openRepoAt(p); }
   }
   /** A button of the bar. `multi`: Ctrl+click. Prompt and Terminal are the two forms of the chat. */
   function clickView(b, multi) {
@@ -289,8 +289,8 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     if (alone(m)) return;
     if (m === 'git' && !gitOn()) {
       const p = ws()?.gitTarget();
-      if (p) return openRepoAt(p);
-      if (S.current && repoForCwd(S.cwd)) return openSessionRepo();
+      if (p) { ws().auto(p); return openRepoAt(p); }
+      if (S.current && repoForCwd(S.cwd)) { ws()?.auto(repoForCwd(S.cwd).path); return openSessionRepo(); }
     }
     if (m === 'code' && gitOn() && !has('code') && G.repo && cur() && ws()) return ws().openCode(G.repo);
     setMode(m);
@@ -308,11 +308,12 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
   }, true);
 
   // ================================================================ repository list (sidebar)
+  let reposAt = 0; // when the list's counts were last read
   async function loadRepos({ refresh = false, fast = false } = {}) {
     try {
       const d = await api('repos', { refresh: refresh ? 1 : null, fast: fast ? 1 : null });
       if (fast && G.loaded) return;
-      G.repos = d.repos; G.favs = d.favourites; G.roots = d.roots; G.customRoots = d.customRoots; G.loaded = !fast;
+      G.repos = d.repos; G.favs = d.favourites; G.roots = d.roots; G.customRoots = d.customRoots; G.loaded = !fast; if (!fast) reposAt = Date.now();
     } catch (e) { if (gitOn()) fail(e); return; }
     if (G.repo && !G.repos.some(r => r.path === G.repo)) G.repo = null;
     syncGitBtn();
@@ -378,7 +379,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
   function renderSide() {
     const el = $('#gitRepoList');
     if (dragRepo) { dragDirty = true; return; }
-    if (!G.loaded) { el.innerHTML = '<div class="gempty-side">Looking for repositories...</div>'; return; }
+    if (!G.loaded && !G.repos.length) { el.innerHTML = '<div class="gempty-side">Looking for repositories...</div>'; return; }
     const gs = groups(), act = activeRepos(), known = new Set(G.repos.map(r => r.path));
     sideSig = activeSig();
     const agents = r => { const a = act.get(r.path); return a ? `<span class="gagents" title="${a.running ? `${a.running} agent${a.running === 1 ? '' : 's'} running` : 'No agent running'}, ${a.count} active session${a.count === 1 ? '' : 's'}">${a.running ? spinHtml() : ''}${a.count > 1 ? a.count : ''}</span>` : ''; };
@@ -389,7 +390,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     el.innerHTML = gs.map(g => `<div class="group${G.closed.has(g.key) && !G.query ? ' closed' : ''}" data-key="${esc(g.key)}">
       <div class="ghead" data-gtoggle="${esc(g.key)}"${g.key === '__active' ? ' title="Repositories with an agent running, or a chat whose prompt cache is still warm"' : g.key === '__session' ? ` title="Repositories of ${S.current ? 'this session' : 'this folder'}"` : ''}>${icon('chev', 'i chev')}${g.key === '__active' ? icon('bolt', 'i') : g.key === '__session' ? icon('spark', 'i') : ''}<span class="name">${g.key === '__fav' ? icon('star', 'i gstar') : ''}${esc(g.name)}</span><span class="count">${g.total || g.repos.length}</span></div>
       <div class="gitems">${g.repos.map(r => { const fav = g.key === '__fav' || (g.key === '__active' && r.favourite); return `<div class="item grepo${r.path === G.repo ? ' active' : ''}${r.favourite ? ' isfav' : ''}" role="option" tabindex="-1" aria-selected="${r.path === G.repo}" data-path="${esc(r.path)}"${g.key === '__session' ? ' data-sess' : ''}${!r.favourite && known.has(r.path) ? ' draggable="true"' : ''} title="${esc(tilde(r.path))}">
-        <span class="gicon">${icon('repo', 'i grepo-ic')}</span><span class="t"><span class="gname">${fav && r.owner ? `<span class="gown">${esc(r.owner)}/</span>${esc(r.remoteName || r.name)}` : esc(g.key === '__session' ? ws().label(r) : r.name)}</span>${g.key === '__session' ? ws().wtTag(r) : ''}${r.branch ? `<span class="gbranch" title="Branch ${esc(r.branch)}">${esc(r.branch)}</span>` : ''}</span><span class="gend"><button class="more" data-gmore title="Repository actions" aria-haspopup="menu">${icon('more')}</button>${agents(r)}${busy.has(r.path) ? `<span class="gspin sm" title="${esc(busy.get(r.path))}"></span>` : ''}${g.key === '__session' && r.changes ? `<span class="wsn" title="${r.changes} changed file${r.changes === 1 ? '' : 's'}">${r.changes}</span>` : ''}${abBadges(r)}</span></div>`; }).join('')}${g.more ? `<div class="showmore" data-gact="sessall" role="button">${G.sessAll ? 'Show fewer' : `Show ${g.more} more`}</div>` : ''}</div></div>`).join('');
+        <span class="gicon">${icon('repo', 'i grepo-ic')}</span><span class="t"><span class="gname">${fav && r.owner ? `<span class="gown">${esc(r.owner)}/</span>${esc(r.remoteName || r.name)}` : esc(g.key === '__session' ? ws().label(r) : r.name)}</span>${g.key === '__session' ? ws().wtTag(r) : ''}${r.branch ? `<span class="gbranch" title="Branch ${esc(r.branch)}">${esc(r.branch)}</span>` : ''}</span><span class="gend"><button class="more" data-gmore title="Repository actions" aria-haspopup="menu">${icon('more')}</button>${agents(r)}${busy.has(r.path) ? `<span class="gspin sm" title="${esc(busy.get(r.path))}"></span>` : ''}${g.key === '__session' && r.changes ? `<span class="wsn" title="${r.changes} changed file${r.changes === 1 ? '' : 's'}">${r.changes}</span>` : ''}${g.key === '__session' && !busy.has(r.path) ? ws().waitTag(r) : ''}${abBadges(r)}</span></div>`; }).join('')}${g.more ? `<div class="showmore" data-gact="sessall" role="button">${G.sessAll ? 'Show fewer' : `Show ${g.more} more`}</div>` : ''}</div></div>`).join('');
   }
   $('#gitRepoList').addEventListener('click', e => {
     const t = e.target.closest('[data-gtoggle]');
@@ -399,7 +400,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     const it = e.target.closest('.grepo');
     if (!it) return;
     if (e.target.closest('[data-gmore]')) { e.stopPropagation(); return typeof CM !== 'undefined' && CM.openFor(it, e.target.closest('[data-gmore]')); }
-    if (it.dataset.sess != null) openRepoAt(it.dataset.path); else selectRepo(it.dataset.path);
+    if (it.dataset.sess != null) { ws()?.picked(it.dataset.path); openRepoAt(it.dataset.path); } else selectRepo(it.dataset.path);
   });
   $('#gitSearch').addEventListener('input', e => { G.query = e.target.value; renderSide(); });
   // A repository dragged onto the Favourites group becomes a favourite; with no such group yet the
@@ -540,7 +541,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
   async function openRepoAt(p, tab) {
     try {
       let r = G.repos.find(x => x.path === p);
-      if (!r) { r = await post('repo-open-path', { path: p }); if (!G.repos.some(x => x.path === r.path)) await loadRepos({ refresh: true }); }
+      if (!r) { r = await post('repo-open-path', { path: p }); if (!G.repos.some(x => x.path === r.path)) { G.repos.push(r); loadRepos({ refresh: true }); } } // drawn now; the list follows
       if (tab) G.tab = tab;
       await selectRepo(r.path);
       if (tab && G.tab !== tab) setTab(tab);
@@ -1537,10 +1538,11 @@ CM.register('git-modeseg', { priority: 50, match: t => t.closest('.viewtogs'), l
   // for each) and the commits the session made.
   function sessionItems() {
     const cs = sessionCommits(), rs = sessionRepos();
+    const open = (p, tab) => { ws()?.picked(p); return openRepoAt(p, tab); };
     const views = (p, r) => [
-      { id: 'changes', label: 'Changes', sub: r && r.changes ? String(r.changes) : undefined, icon: 'branch', accel: rs.length > 1 ? undefined : 'Mod+Shift+G', run: () => openRepoAt(p, 'changes') },
-      { id: 'history', label: 'History', icon: 'clock', run: () => openRepoAt(p, 'history') },
-      { id: 'actions', label: 'Actions', icon: 'play', run: () => openRepoAt(p, 'actions') },
+      { id: 'changes', label: 'Changes', sub: r && r.changes ? String(r.changes) : undefined, icon: 'branch', accel: rs.length > 1 ? undefined : 'Mod+Shift+G', run: () => open(p, 'changes') },
+      { id: 'history', label: 'History', icon: 'clock', run: () => open(p, 'history') },
+      { id: 'actions', label: 'Actions', icon: 'play', run: () => open(p, 'actions') },
       { id: 'code', label: 'Code', icon: 'code', visible: !!ws(), run: () => ws().openCode(p) },
     ];
     const row = r => ({ id: 'r:' + r.path, label: ws().label(r), sub: [r.worktreeOf ? 'worktree' : '', r.branch, r.changes ? `${r.changes} changed` : ''].filter(Boolean).join(', ') || undefined, icon: 'repo', submenu: views(r.path, r) });

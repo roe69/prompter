@@ -296,3 +296,28 @@ test('webUrl gives a file or folder on GitHub, on the upstream branch or the def
   assert.strictEqual((await svc.webUrl(path.join(repo, 'docs', 'a b.md'))).url, 'https://github.com/acme/widgets/blob/feat/x/docs/a%20b.md');
   await assert.rejects(svc.webUrl(os.tmpdir()), /not inside a git repository/);
 });
+
+test('a session\'s repositories, quick: last known counts at once, each one\'s own on request', { skip }, async () => {
+  const { repo, svc, write } = scratch();
+  write('a.txt', 'a\n');
+  const one = async () => (await svc.sessionRepos(repo, [], [], [], { quick: true })).repos[0];
+  const first = await one();
+  assert.deepStrictEqual([first.branch, first.changes, first.pending, first.counted], ['main', null, true, false]);
+  assert.strictEqual((await svc.repoCounts(repo)).changes, 1);
+  const next = await one();
+  assert.deepStrictEqual([next.changes, next.pending, next.counted], [1, false, true]);
+  assert.strictEqual((await svc.repoCounts(repo, { walk: false })).branch, 'main');
+  await assert.rejects(svc.repoCounts(os.tmpdir()), /not a repository/);
+});
+
+test('commitsBetween finds the commits made while a quiet command ran', { skip }, async () => {
+  const { root, repo, svc, write } = scratch();
+  const at = (s, email = 'test@example.com') => ({ ...process.env, GIT_AUTHOR_DATE: `${s} +0000`, GIT_COMMITTER_DATE: `${s} +0000`, GIT_COMMITTER_EMAIL: email });
+  const commit = (f, s, email) => { write(f, f); execFileSync('git', ['add', f], { cwd: repo }); execFileSync('git', ['commit', '-q', '-m', 'Add ' + f], { cwd: repo, env: at(s, email) }); };
+  const t = 1700000000;
+  commit('a', t); commit('b', t + 100); commit('c', t + 101, 'someone@example.com'); commit('d', t + 500);
+  const win = (from, to, dirs) => ({ from: (t + from) * 1000, to: (t + to) * 1000, dirs });
+  const got = await svc.commitsBetween([repo], [win(95, 105, [repo]), win(499, 501, [root]), win(200, 300, [repo]), {}]);
+  assert.deepStrictEqual(got.map(c => [c.summary, c.repo, c.in, c.here]).sort(), [['Add b', repo, [0], [0]], ['Add d', repo, [1], []]]);
+  assert.deepStrictEqual(await svc.commitsBetween([repo], []), []);
+});

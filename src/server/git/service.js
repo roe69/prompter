@@ -111,15 +111,16 @@ async function gitFilesA(dir) {
     if (!m) return { config: null, worktreeOf: null };
     const gd = path.resolve(dir, m[1].trim());
     let common = null; try { common = path.resolve(gd, (await fsp.readFile(path.join(gd, 'commondir'), 'utf8')).trim()); } catch {}
+    const submodule = !common && gd.split(path.sep).includes('modules');
     const linked = common && path.basename(path.dirname(gd)) === 'worktrees' && path.basename(common) === '.git';
-    return { config: path.join(common || gd, 'config'), worktreeOf: linked ? path.dirname(common) : null };
+    return { config: path.join(common || gd, 'config'), worktreeOf: linked ? path.dirname(common) : null, submodule };
   } catch { return { config: null, worktreeOf: null }; }
 }
 /** repoRecord and worktreeOf for a work tree, read without blocking. */
 async function repoRecordA(dir) {
   const g = await gitFilesA(dir);
   let text = null; if (g.config) { try { text = await fsp.readFile(g.config, 'utf8'); } catch {} }
-  return { ...recordOf(dir, text == null ? null : remoteUrlIn(text)), worktreeOf: g.worktreeOf };
+  return { ...recordOf(dir, text == null ? null : remoteUrlIn(text)), worktreeOf: g.worktreeOf, ...(g.submodule ? { submodule: true } : {}) };
 }
 
 function repoRecord(dir) { return recordOf(dir, remoteUrlOf(dir)); }
@@ -445,6 +446,7 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
   // One status per repository for the session lists, shared by every caller for SUMMARY_MS (each
   // chat switch asked again for all of them) and dropped when the repository changes.
   const SUMMARY_MS = 15000, summaries = new Map(); // repo -> { at, p }
+  const lastCounts = new Map(); // repo -> its last known summary, however old: drawn until the next one is in
   function forgetSummary(repo) { summaries.delete(repo); }
   function repoSummary(repo) {
     const c = summaries.get(repo);
@@ -456,6 +458,7 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
       const upstream = /(^|\0)# branch\.ab /.test(st.stdout);
       return { branch: b.head || null, detached: !b.head, ahead: upstream ? b.ahead : 0, behind: upstream ? b.behind : 0, upstream, changes: files.length };
     });
+    p.then(s => { lastCounts.delete(repo); lastCounts.set(repo, s); if (lastCounts.size > 200) lastCounts.delete(lastCounts.keys().next().value); }, () => {});
     p.catch(() => { if (summaries.get(repo)?.p === p) summaries.delete(repo); });
     summaries.set(repo, { at: Date.now(), p });
     if (summaries.size > 200) summaries.delete(summaries.keys().next().value);
@@ -468,7 +471,18 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
     const head = await headOf(repo);
     return { branch: head, detached: !head, ahead: 0, behind: 0, upstream: false, changes: null };
   }
-  async function sessionRepos(cwd, dirs = [], edited = [], touched = null) {
+  /**
+   * One repository's counts for the session lists, asked for each on its own so a big tree (seconds on
+   * a slow drive) does not hold up the others. `walk: false`: only the branch and what is to push and
+   * pull (no look at the files), a few milliseconds.
+   */
+  async function repoCounts(p, { walk = true } = {}) {
+    const repo = typeof p === 'string' && path.isAbsolute(p) && p.length <= 4096 ? await realA(p) : null;
+    if (!repo || !(await hasGitA(repo))) throw bad('not a repository');
+    return walk ? repoSummary(repo) : summary(repo);
+  }
+  /** `quick`: no git process; the last known counts, with `pending` on the ones to ask repoCounts for (small trees first). */
+  async function sessionRepos(cwd, dirs = [], edited = [], touched = null, { quick = false } = {}) {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.length > 4096) throw bad('cwd must be an absolute path');
     // Nothing here may block: it runs each time a chat is opened and whenever a running reply
     // touches a new folder, in the process that carries the window's keystrokes.
@@ -510,6 +524,12 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
       while (i < list.length) {
         const r = list[i++];
         if (hit && !(r.own || r.committed || r.edited || hit.has(r.path))) { Object.assign(r, await headOnly(r.path)); continue; }
+        if (quick) {
+          const head = await headOf(r.path), was = lastCounts.get(r.path), c = summaries.get(r.path);
+          let size = 0; try { size = (await fsp.stat(path.join(r.path, '.git', 'index'))).size; } catch {}
+          Object.assign(r, was || { ahead: 0, behind: 0, upstream: false, changes: null }, { branch: head, detached: !head, size, counted: !!was, pending: !(was && c && Date.now() - c.at < SUMMARY_MS) });
+          continue;
+        }
         try { Object.assign(r, await repoSummary(r.path)); } catch { r.branch = null; r.changes = null; }
       }
     };
@@ -775,6 +795,45 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
       }
     }
     return found;
+  }
+  /**
+   * The commits made (with the repository's own identity) while each of `windows` ran: [{ from, to, dirs }],
+   * times in ms, `dirs` where that command ran. For commands that print no commit id. Looked up in the
+   * repositories of `dirs` and of the windows, on every local branch. Read-only.
+   * @returns {Promise<{sha: string, repo: string, at: number, summary: string, in: number[], here: number[]}[]>}
+   *   in: the windows it was made in; here: those of them whose command ran in this repository
+   */
+  async function commitsBetween(dirs, windows) {
+    const wins = (Array.isArray(windows) ? windows : []).slice(0, 200).map(w => ({ from: Number(w && w.from), to: Number(w && w.to), dirs: Array.isArray(w && w.dirs) ? w.dirs.slice(0, 10) : [], tops: new Set() }));
+    const ok = w => w.from > 0 && w.to >= w.from;
+    if (!wins.some(ok)) return [];
+    const tops = new Map(); // folder -> its repository
+    const topOf = d => {
+      if (typeof d !== 'string' || !path.isAbsolute(d) || d.length > 4096) return null;
+      if (!tops.has(d)) tops.set(d, (async () => { const r = await realA(d); return r && await isDirA(r) ? realA(await findTopA(r)) : null; })());
+      return tops.get(d);
+    };
+    const repoSet = new Set();
+    for (const w of wins) for (const d of w.dirs) { const t = await topOf(d); if (t) { w.tops.add(t); repoSet.add(t); } }
+    for (const d of (Array.isArray(dirs) ? dirs : []).slice(0, 40)) { const t = await topOf(d); if (t) repoSet.add(t); }
+    // Git keeps whole seconds; the clocks of the two ends are the same machine's.
+    const lo = Math.min(...wins.filter(ok).map(w => w.from)) - 2000, hi = Math.max(...wins.filter(ok).map(w => w.to)) + 2000;
+    const bySha = new Map();
+    for (const repo of [...repoSet].slice(0, 60)) {
+      let text; try { text = await out(repo, ['log', '--branches', 'HEAD', '--max-count=5000', `--since=${new Date(lo).toISOString()}`, `--until=${new Date(hi).toISOString()}`, '--format=%H%x00%ct%x00%ce%x00%s']); } catch { continue; }
+      if (!text) continue;
+      const me = (await git(repo, ['config', 'user.email'], { okCodes: [0, 1] }).catch(() => null))?.stdout.trim().toLowerCase() || null;
+      for (const l of text.split('\n')) {
+        const [sha, ct, email, summary] = l.split('\0'), at = Number(ct) * 1000;
+        if (!sha || (me && String(email).toLowerCase() !== me)) continue;
+        const hit = wins.map((w, i) => (ok(w) && at >= w.from - 1000 && at <= w.to + 1000 ? i : -1)).filter(i => i >= 0);
+        if (!hit.length) continue;
+        const here = hit.filter(i => wins[i].tops.has(repo)), was = bySha.get(sha);
+        // Worktrees share their branches: the one the command ran in counts.
+        if (!was || here.length > was.here.length) bySha.set(sha, { sha, repo, at, summary: summary || '', in: hit, here });
+      }
+    }
+    return [...bySha.values()];
   }
   async function commitDiff(repoPath, id, file, origPath) {
     const repo = known(repoPath);
@@ -1242,7 +1301,7 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
 
   return {
     subscribe, watching: () => [...live.keys()],
-    listRepos, addRepo, scanFolder, removeRepo, setFavourite, setRoots, openPath, webUrl, sessionRepos, defaultRoots, known,
+    listRepos, addRepo, scanFolder, removeRepo, setFavourite, setRoots, openPath, webUrl, sessionRepos, repoCounts, commitsBetween, defaultRoots, known,
     status, fileDiff, commit, discard, ignore,
     log, commitInfo, commitDiff, findCommits, revert,
     branches, checkout, createBranch, deleteBranch, merge,

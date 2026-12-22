@@ -106,7 +106,39 @@ var PLogic = (() => {
     return { text: mode === 'pct' ? pct : `${pct} (${usd2(usd)})`, title };
   }
 
-  return { blockKey, folderMatches, mergeOrder, moveTo, nextSaved, countsAgainst, planShare, fmtPct3, usd2, costChip };
+  /**
+   * Which of a session's repositories the Git view opens on. `all`: every repository found for the
+   * session (nested ones too), `rs`: the ones it worked in, `commits`: [{ dirs: [repository path], at }].
+   * First the one with most of the session's commits (then most to push, then the latest commit), then
+   * one with changes or commits to push. A repository that only holds other checkouts (a parent folder's
+   * own) comes after any of those inside it that the session worked in; submodules and worktrees make no parent.
+   */
+  function pickRepo(rs, commits, all = rs) {
+    const n = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const made = new Map();
+    for (const c of commits || []) for (const d of new Set((c.dirs || []).map(n))) { const m = made.get(d) || { count: 0, at: 0 }; m.count++; m.at = Math.max(m.at, c.at || 0); made.set(d, m); }
+    const paths = new Map([...(all || []), ...rs].map(r => [n(r.path), r]));
+    const parent = p => [...paths].some(([q, r]) => q.startsWith(p + '/') && !r.submodule && !r.worktreeOf);
+    const cand = rs.map(r => ({ path: r.path, p: n(r.path), ahead: r.ahead || 0, work: r.ahead || r.changes ? 1 : 0 }));
+    // Committed in, but not in the list yet (it is loading).
+    for (const [p, m] of made) { if (!cand.some(c => c.p === p)) cand.push({ path: (commits.find(c => (c.dirs || []).some(d => n(d) === p)).dirs).find(d => n(d) === p), p, ahead: 0, work: 0 }); if (!paths.has(p)) paths.set(p, {}); }
+    const of = c => ({ ...c, ...(made.get(c.p) || { count: 0, at: 0 }), top: parent(c.p) ? 0 : 1 });
+    const list = cand.map(of).sort((a, b) => b.top - a.top || b.count - a.count || b.work - a.work || b.ahead - a.ahead || b.at - a.at);
+    // Folders it only looked into do not beat a parent it really worked in.
+    const best = list[0], busy = list.find(c => c.count || c.work);
+    return best ? (busy || best).path : null;
+  }
+  /** Whether a shell command may commit (its output need not say so: `git commit -q`, a commit script). */
+  const mayCommit = cmd => /\bgit\b[^\n;|&]*?\s(?:commit|cherry-pick|revert)\b|\bcommit[\w-]*\.(?:py|sh|js|mjs|cjs|ps1)\b/i.test(cmd);
+  /**
+   * Is this commit, made while a command of the session ran, the command's own? `here`: it is in the
+   * repository the command ran in; `alone`: the only one made there in that time.
+   */
+  function madeBy(c, cmd, out, { here, alone }) {
+    const s = String(c.summary || '').trim();
+    return String(out).includes(c.sha.slice(0, 7)) || (s.length > 7 && String(cmd).includes(s)) || (here && alone);
+  }
+  return { pickRepo, mayCommit, madeBy, blockKey, folderMatches, mergeOrder, moveTo, nextSaved, countsAgainst, planShare, fmtPct3, usd2, costChip };
 })();
 
 // ---------------------------------------------------------------- diffs

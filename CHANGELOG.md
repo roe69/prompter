@@ -4,6 +4,12 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- The Git view lists a session's repositories at once and fills in each one's status as it comes, instead of waiting for the slowest.
+- The Git view opens on the repository the session made the most commits in. A parent folder's own repository only comes first when nothing was done in the ones inside it.
+- Commits made with `git commit -q` or a commit script count as the session's, also in the older part of a long chat.
+
 ## [0.1.63]
 
 ### Added

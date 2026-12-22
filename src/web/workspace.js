@@ -46,17 +46,38 @@ const WS = (() => {
   /** The tag after a repository's name when it is a linked worktree (git worktree add) of another checkout. */
   const wtTag = r => (r.worktreeOf ? `<span class="gwt" title="A worktree of ${esc(tilde(r.worktreeOf))}: a separate checkout of the same repository, on its own branch">worktree</span>` : '');
 
+  /** A small spinner while a repository's counts are read for the first time. */
+  const waitTag = r => (r.pending && !r.counted ? '<span class="gspin sm" title="Reading its status"></span>' : '');
+
   // ================================================================ loading
   /** The lists' order: most commits to push first, the rest as the server gave them (the sort is stable). */
   const byAhead = (a, b) => (b.ahead || 0) - (a.ahead || 0);
   async function load() {
     const cwd = ctxCwd(), seq = ++W.seq;
     let list = [];
-    if (cwd) { try { list = (await postJSON('/api/git/session-repos', { cwd, dirs: commitDirs(), edited: editDirs(), touched: S.current ? touchDirs() : null })).repos || []; } catch { if (cwd === W.cwd) return; } }
+    if (cwd) { try { list = (await postJSON('/api/git/session-repos', { cwd, dirs: commitDirs(), edited: editDirs(), touched: S.current ? touchDirs() : null, quick: true })).repos || []; } catch { if (cwd === W.cwd) return; } }
     if (seq !== W.seq) return;
     W.cwd = cwd; W.repos = list.sort(byAhead);
     render();
     if (typeof syncFolder === 'function') syncFolder();
+    keepBest(); settle();
+    counts(list.filter(r => r.pending));
+  }
+  // The list is drawn at once with the counts known so far; each repository's own follow as they come
+  // (a big tree takes seconds), the one the Git view goes to first, then the small ones.
+  const asking = new Set(), again = new Set();
+  let drawT = 0;
+  const redraw = () => { if (!drawT) drawT = setTimeout(() => { drawT = 0; render(); }, 60); };
+  function counts(list) {
+    const first = norm(gitTarget());
+    const ask = (r, walk) => postJSON('/api/git/repo-counts', { repo: r.path, walk });
+    for (const r of list.sort((a, b) => (norm(b.path) === first) - (norm(a.path) === first) || (a.size || 0) - (b.size || 0))) {
+      if (asking.has(r.path)) { again.add(r.path); continue; } // changed since: asked once more after this one
+      asking.add(r.path);
+      let done = false;
+      if (!r.counted) ask(r, false).then(c => { if (!done) { patch(r.path, c); redraw(); } }).catch(() => {});
+      ask(r, true).then(c => patch(r.path, { ...c, pending: false, counted: true }), () => patch(r.path, { pending: false })).finally(() => { done = true; asking.delete(r.path); redraw(); if (again.delete(r.path)) refresh(); });
+    }
   }
   /** New counts for one repository, known before the next load (a push or fetch just ended). */
   function patch(p, f) { const r = W.repos.find(x => norm(x.path) === norm(p)); if (r) { Object.assign(r, f); W.repos.sort(byAhead); } }
@@ -80,19 +101,57 @@ const WS = (() => {
   window.addEventListener('focus', () => { if (W.cwd) refresh(); });
 
   // ================================================================ going places
-  const remember = p => { if (S.current && has(p)) { W.focus.set(S.current, norm(p)); if (W.focus.size > 200) W.focus.delete(W.focus.keys().next().value); } };
+  // A repository the user chose for the session stays the one the Git view opens, until the session
+  // commits again. W.focus: session -> { p, n: its number of commits then }.
+  const made = () => ((S.current && S.commits) || []).length;
+  function picked(p) {
+    W.auto = null;
+    if (!S.current || !p) return;
+    W.focus.delete(S.current); W.focus.set(S.current, { p: norm(p), n: made() });
+    if (W.focus.size > 200) W.focus.delete(W.focus.keys().next().value);
+  }
+  // Opened by itself (a switch to the Git view, a chat shown again) the view follows gitTarget() for a
+  // few seconds: a long chat's commits and the counts are still being read then.
+  const SETTLE_MS = 15000;
+  function auto(p) { W.auto = p ? { p: norm(p), sid: S.current, until: Date.now() + SETTLE_MS } : null; }
+  function settle() {
+    const a = W.auto;
+    if (!a) return;
+    if (a.sid !== S.current || Date.now() > a.until || W.global || !GIT.has('git') || GIT.has('code') || norm(G.repo) !== a.p) { if (Date.now() > a.until || a.sid !== S.current) W.auto = null; return; }
+    const t = gitTarget();
+    if (!t || norm(t) === a.p) return;
+    // Before any commit is known: once, when the list is there; not from one repository to the next.
+    if (!made() && !best()) { if (a.moved) return; a.moved = true; }
+    a.p = norm(t); GIT.openRepoAt(t);
+  }
+  // The choice of the last time, per session ({ p, n: commits it was made from }): a long chat's commits
+  // take seconds to read, and until as many are known again this one stands (for BEST_MS after opening).
+  const bests = store.get('prompter.ws.best', {}), BEST_MS = 20000;
+  let openedAt = Date.now();
+  const best = () => { const b = S.current && bests[S.current]; return b && made() < b.n && Date.now() - openedAt < BEST_MS ? b.p : null; };
+  function keepBest() {
+    if (!S.current || best()) return;
+    const p = PLogic.pickRepo(repos(), S.commits || [], all()), was = bests[S.current];
+    if (!p || !made() || (was && was.p === p && was.n === made())) return;
+    delete bests[S.current]; bests[S.current] = { p, n: made() };
+    const keys = Object.keys(bests);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete bests[k];
+    store.set('prompter.ws.best', bests);
+  }
+  window.addEventListener('prompter-commits', () => { keepBest(); settle(); refresh(); });
   /** A repository in the Git view (tab: 'changes' | 'history' | 'actions'; default: as it was). */
-  function openGit(p, tab) { remember(p); return GIT.openRepoAt(p, tab); }
+  function openGit(p, tab) { picked(p); return GIT.openRepoAt(p, tab); }
   /** A repository in the Code view; `file`: a file of it to open. */
   async function openCode(p, { file = null } = {}) {
     if (!code()) return;
-    remember(p);
+    picked(p);
     await code().showFolder(p, { file });
     render();
   }
   /**
    * Where the Git view goes when it is switched to: the repository in front in the Code view, else the
-   * session's with the most commits to push (the first of the list), else the one last open, else the first.
+   * one the user chose, else the one the session made the most commits in (PLogic.pickRepo: a parent
+   * folder's own repository only when nothing was done in the ones inside it).
    */
   function gitTarget() {
     const c = code();
@@ -100,10 +159,9 @@ const WS = (() => {
       const r = repoOf(c.state.active || c.state.root);
       return r ? r.path : (c.state.git && c.state.git.top) || null;
     }
-    const rs = repos();
-    if (!rs.length) return null;
-    const f = S.current && W.focus.get(S.current);
-    return (rs[0].ahead ? rs[0] : f && rs.find(r => norm(r.path) === f) || rs[0]).path;
+    const rs = repos(), f = S.current && W.focus.get(S.current);
+    const hit = f && f.n >= made() && all().find(r => norm(r.path) === f.p);
+    return hit ? hit.path : best() || PLogic.pickRepo(rs, (S.current && S.commits) || [], all());
   }
   /** The repository in front in the open view. */
   function activePath() {
@@ -122,7 +180,8 @@ const WS = (() => {
    */
   function inFront(act = norm(activePath())) {
     const hit = new Set(touchDirs().map(d => repoOf(d)?.path).filter(Boolean).map(norm));
-    const mine = r => r.own || r.committed || r.edited || hit.has(norm(r.path));
+    const done = new Set(commitDirs().map(norm));
+    const mine = r => r.own || done.has(norm(r.path)) || r.committed || r.edited || hit.has(norm(r.path));
     return all().filter(r => mine(r) || (!S.current && (r.changes || r.ahead || norm(r.path) === act)));
   }
 
@@ -135,9 +194,9 @@ const WS = (() => {
     const key = S.current || '';
     if (!key || key !== viewKey || W.global) return;
     const c = code(), was = views[key] || {};
-    const v = { m: G.mode, also: [...G.also].sort(), repo: GIT.has('git') && G.repo ? G.repo : was.repo || null, root: GIT.has('code') && c && c.state.root ? c.state.root : was.root || null };
+    const v = { m: G.mode, also: [...G.also].sort(), repo: GIT.has('git') && G.repo ? G.repo : was.repo || null, root: GIT.has('code') && c && c.state.root ? c.state.root : was.root || null, pick: W.focus.get(key) || was.pick || null };
     if (v.m === 'prompt' && !views[key]) return;
-    if (was.m === v.m && String(was.also || '') === String(v.also) && was.repo === v.repo && was.root === v.root) return;
+    if (was.m === v.m && String(was.also || '') === String(v.also) && was.repo === v.repo && was.root === v.root && JSON.stringify(was.pick || null) === JSON.stringify(v.pick)) return;
     views[key] = { ...v, at: Date.now() };
     const keys = Object.keys(views);
     if (keys.length > 300) for (const k of keys.sort((a, b) => (views[a].at || 0) - (views[b].at || 0)).slice(0, keys.length - 300)) delete views[k];
@@ -145,7 +204,9 @@ const WS = (() => {
   }
   function showView(v) {
     const set = new Set(v ? [v.m, ...(v.also || [])] : []);
-    const git = () => { if (v.repo) GIT.openRepoAt(v.repo); else GIT.openSessionRepo(); };
+    // The repository it had, at once; unless the user chose it, the view moves to the one with the
+    // session's work when that is known (settle).
+    const git = () => { if (!v.repo) return GIT.openSessionRepo(); if (!v.pick || norm(v.repo) !== v.pick.p) auto(v.repo); GIT.openRepoAt(v.repo); };
     if (set.has('code') && code()) { code().enter({ project: v.root || null, also: [...set].filter(x => x !== 'code') }); if (set.has('git')) git(); }
     else if (set.has('git')) { GIT.setMode('git', set.has('prompt') ? ['prompt'] : []); git(); }
     else if (G.mode !== 'prompt' || G.also.size) GIT.setMode('prompt');
@@ -153,11 +214,12 @@ const WS = (() => {
   window.addEventListener('prompter-session', e => {
     const key = S.current || '', from = viewKey, glob = W.global;
     if (key === from && !glob) return;
-    viewKey = key;
+    viewKey = key; if (key !== from) openedAt = Date.now();
     const v = key ? views[key] : null;
     // A session started from the view that is open keeps that view.
     if (key && !from && !v && (!glob || e.detail === 'started')) return saveView();
-    W.global = false;
+    W.global = false; W.auto = null;
+    if (v && v.pick && v.pick.p && !W.focus.has(key)) W.focus.set(key, v.pick);
     showView(v);
     place();
     clearTimeout(loadT); load();
@@ -215,8 +277,7 @@ const WS = (() => {
     // The Code view's own project header is only needed for a folder that is not in the list.
     document.body.classList.toggle('codews', !W.global && codeOn && !!c && !!c.state.root && has(c.state.root));
     if (GIT.has('git')) {
-      if (G.repo && !W.global) remember(G.repo);
-      const sig = W.global + title() + touchDirs().length + JSON.stringify(rs.map(r => [r.path, r.branch, r.changes, r.ahead, r.behind, r.worktreeOf]));
+      const sig = W.global + title() + touchDirs().length + JSON.stringify(rs.map(r => [r.path, r.branch, r.changes, r.ahead, r.behind, r.worktreeOf, waitTag(r)]));
       if (sig !== gitDrawn) { gitDrawn = sig; GIT.renderSide(); }
     } else gitDrawn = '';
     saveView();
@@ -232,7 +293,7 @@ const WS = (() => {
       <div class="ghead" data-ws="toggle" title="${S.current ? 'Repositories of this session' : 'Repositories in this folder'}">${icon('chev', 'i chev')}${icon('spark', 'i')}<span class="name">${esc(title())}</span><span class="count">${rs.length}</span></div>
       <div class="gitems">${list.map(r => `<div class="item wsrepo${norm(r.path) === act ? ' active' : ''}" role="option" aria-selected="${norm(r.path) === act}" data-path="${esc(r.path)}" title="${esc(tilde(r.path))}">
         ${icon('repo', 'i wsic')}<span class="t"><span class="gname">${esc(label(r))}</span>${wtTag(r)}${r.branch ? `<span class="gbranch">${esc(r.branch)}</span>` : ''}</span>
-        <span class="gend">${r.changes ? `<span class="wsn" title="${r.changes} changed file${r.changes === 1 ? '' : 's'}">${r.changes}</span>` : ''}${GIT.abBadges(r)}</span>
+        <span class="gend">${r.changes ? `<span class="wsn" title="${r.changes} changed file${r.changes === 1 ? '' : 's'}">${r.changes}</span>` : ''}${waitTag(r)}${GIT.abBadges(r)}</span>
         <span class="wsacts">${other ? `<button data-ws="${other.k}" title="${other.t}" aria-label="${other.t}">${icon(other.ic)}</button>` : ''}<button data-ws="more" title="More" aria-label="More" aria-haspopup="menu">${icon('more')}</button></span></div>`).join('')}${fold ? `<div class="showmore" data-ws="all" role="button">${open ? 'Show fewer' : `Show ${rs.length - front.length} more`}</div>` : ''}</div></div>`;
     if (html === drawn) return;
     bar.innerHTML = drawn = html;
@@ -262,6 +323,6 @@ const WS = (() => {
   if (typeof CM !== 'undefined') CM.register('ws-repo', { priority: 60, match: t => t.closest('#wsBar .wsrepo[data-path]'), label: 'Repository', build: ctx => { const r = repos().find(x => x.path === ctx.el.dataset.path); return r ? items(r) : []; } });
   window.addEventListener('prompter-mode', () => { place(); render(); if (W.cwd) refresh(); });
 
-  return { repos, inFront, has, repoOf, label, wtTag, items, openGit, openCode, gitTarget, refresh, patch, setGlobal, sync: render, state: W };
+  return { picked, auto, waitTag, repos, inFront, has, repoOf, label, wtTag, items, openGit, openCode, gitTarget, refresh, patch, setGlobal, sync: render, state: W };
 })();
 if (!WS) document.querySelector('#viewBtn')?.remove();

@@ -33,7 +33,9 @@ Plain JS and CSS, no build step, served to the window from `src/web/`.
   `src/server/git/service.js`, which also returns every nested repo). With a session open `repos()` is only
   `inFront()`: the folder's own (`own`), committed in (`S.commits`), edited or `cd`'d into outside the folder
   (`S.edited`) or inside a nested one (`S.touched`; `noteEdit`/`noteCd` in `app.js`). Untouched nested repos are not
-  listed (trap: a parent folder can hold many sibling repos); `all()` has them. Order: most commits to push first (`byAhead`); `gitTarget()` opens that one.
+  listed (trap: a parent folder can hold many sibling repos); `all()` has them. Order: most commits to push first (`byAhead`). The one the Git view opens on is `gitTarget()`: the user's pick (`picked`, until the session commits again), else `PLogic.pickRepo` (`helpers.js`: most session commits; a parent of other checkouts last). `auto`/`settle` move an automatic choice for 15 s while a long chat's commits load. The last choice per session (`prompter.ws.best`) stands until its commits are read again, so the view does not hop.
+  The list comes `quick` (last known counts, no git process); `counts` asks `/api/git/repo-counts` per repository, small trees first. Trap: never wait for all statuses, one tree can take 4 s.
+  `S.commits` is filled by `noteCommits` (`app.js`): ids git printed, else (`git commit -q`, scripts) `/api/git/commits-between` by the time the command ran.
   A file opens in the Code view through `CMA.openCode` (`contextmenu/actions.js`); there is no external editor (`/api/open` modes: `default`, `reveal`). Without a session: all, folded behind
   "Show n more". A linked worktree has `worktreeOf`: tagged in the lists and on the folder button (`syncFolder`).
   Trap: `real('')` in service.js must stay null; `realpathSync('')` is the app's own cwd (~), listed as a branchless repo named after the user.

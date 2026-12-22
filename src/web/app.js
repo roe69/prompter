@@ -1562,12 +1562,12 @@ function toolBody(name, inp) {
   return { html: `<pre class="term">${esc(JSON.stringify(inp, null, 2))}</pre>` };
 }
 const resultText = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => b.type === 'text' ? b.text : b.type === 'image' ? '[image]' : b.title && b.url ? `${b.title}\n${b.url}` : '').join('\n') : JSON.stringify(c);
-function makeTool(b) {
+function makeTool(b, ts) {
   const info = toolInfo(b.name, b.input), body = toolBody(b.name, b.input);
   const el = document.createElement('div');
   el.className = 'tool' + (body.open ? ' open' : '') + (body.shows ? ' shows' : '');
   el.dataset.name = b.name;
-  TOOL.set(el, { id: b.id, name: b.name, input: b.input || {}, output: null, isError: false });
+  TOOL.set(el, { id: b.id, name: b.name, input: b.input || {}, output: null, isError: false, at: Date.parse(ts || '') || (S.runId && !S.replaying ? Date.now() : 0) });
   el.innerHTML = `<div class="head" tabindex="0">${icon(info.ic, 'i ico')}<span class="verb">${esc(info.verb)}</span><span class="arg">${esc(String(info.arg || '').split('\n')[0])}</span><span class="stat"><span class="sv">${body.stat || ''}</span><span class="pending">${spinHtml()}</span></span>${icon('chev', 'i chev')}</div><div class="body">${body.html}</div>`;
   el.querySelector('.head').onclick = () => el.classList.toggle('open');
   if (b.name === 'Workflow' && S.wf.has(b.id)) S.wf.get(b.id).drawn = null; // drawn into this row by the next wfDraw
@@ -1840,7 +1840,7 @@ function addSubagentMessage(ev) {
     else if (b.type === 'thinking' && b.thinking?.trim()) { const t = document.createElement('div'); t.className = 'subthink'; t.textContent = b.thinking.trim(); log.appendChild(t); feedAdd(who, { k: 'think', text: b.thinking.trim(), at, mid }); }
     else if (b.type === 'tool_use') {
       if (isAgentRun(b.name) && b.input?.provider) { let r = S.agentRuns.get(who); if (!r) S.agentRuns.set(who, r = new Map()); r.set(b.id, { provider: b.input.provider, model: b.input.model || '' }); if (!S.replaying) renderTasks(); }
-      const t = makeTool(b); S.toolEls.set(b.id, t); log.appendChild(t);
+      const t = makeTool(b, ev.ts); S.toolEls.set(b.id, t); log.appendChild(t);
       const n = log.querySelectorAll(':scope > .tool').length, cnt = el.querySelector('.as-count');
       if (cnt) cnt.textContent = `${n} step${n > 1 ? 's' : ''}`;
       // An agent with a row above the message box says there what it is doing; the status line
@@ -1863,7 +1863,11 @@ function noteEdit(fp) {
 // A shell step that changes to another folder ("cd /abs/dir && ...") works there too.
 function noteCd(cmd) {
   if (typeof cmd !== 'string' || !cmd.includes('cd ')) return;
-  for (const m of cmd.matchAll(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) noteEdit((m[1] || m[2] || m[3]).replace(/[\\/]+$/, '') + '/.');
+  for (const m of cmd.matchAll(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g)) {
+    const d = (m[1] || m[2] || m[3]).replace(/[\\/]+$/, '');
+    noteEdit(d + '/.');
+    if (/^([\\/]|[A-Za-z]:[\\/])/.test(d)) S.lastCd = d;
+  }
 }
 // Commits a session makes get a line in the reply with a link to the diff, and are listed under
 // the message box's Git button. Only ids git prints for a commit it just made count ("[main 1a2b3c4]
@@ -1871,6 +1875,9 @@ function noteCd(cmd) {
 // chat's commits. Each is looked up in the session's repositories (/api/git/find-commits) and kept
 // when it was created around the time the step ran, with the repository's own identity and the
 // same summary. Lookups are batched: opening a long session asks once.
+// A command that says nothing of its commit ("git commit -q", a commit script) is matched by time: the
+// commits made while it ran (`windows`), kept when the command or its output names them, or when it is
+// the only one made there then (PLogic.madeBy).
 const COMMIT_Q = { items: [], t: 0 };
 function noteCommits(el, td, out, rec) {
   const cmd = td?.input?.command;
@@ -1879,42 +1886,57 @@ function noteCommits(el, td, out, rec) {
   if (!at) return;
   const made = new Map();
   for (const m of String(out).matchAll(/^\[[^\]\n]*?\b([0-9a-f]{7,40})\] (.*)$/gm)) made.set(m[1], m[2].trim());
-  const ids = [...made.keys()].slice(0, 40);
-  if (!ids.length) return;
+  const ids = [...made.keys()].slice(0, 40), quiet = !ids.length && !!td.at && PLogic.mayCommit(cmd);
+  if (!ids.length && !quiet) return;
   // Where the command ran: "cd <dir> && ..." or "git -C <dir>", else the session folder.
   const dirs = [];
   for (const m of cmd.matchAll(/(?:\bcd\s+|\bgit\s+-C\s+)(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
     const d = m[1] || m[2] || m[3];
     dirs.push(/^([\\/]|[A-Za-z]:[\\/])/.test(d) ? d : S.cwd + '/' + d);
   }
-  COMMIT_Q.items.push({ el, ids, made, dirs, at, session: S.current });
+  // No folder named: the shell may still be in the one of an earlier step.
+  const near = dirs.length ? dirs : [S.cwd, ...(S.lastCd ? [S.lastCd] : [])];
+  COMMIT_Q.items.push({ el, ids, made, dirs: near, at, from: td.at, quiet, cmd, out: quiet ? String(out).slice(-20000) : '', gen: S.gen, session: S.current });
   clearTimeout(COMMIT_Q.t); COMMIT_Q.t = setTimeout(flushCommits, 200);
 }
 async function flushCommits() {
-  const items = COMMIT_Q.items.splice(0).filter(i => i.session === S.current);
+  const items = COMMIT_Q.items.splice(0).filter(i => i.session === S.current && i.gen === S.gen);
   if (!items.length) return;
-  const session = S.current;
+  const session = S.current, gen = S.gen;
   const nested = typeof GIT !== 'undefined' ? GIT.state.repos.map(r => r.path).filter(p => p.replace(/\\/g, '/').startsWith(String(S.cwd).replace(/\\/g, '/') + '/')) : [];
   const dirs = [...new Set([S.cwd, ...items.flatMap(i => i.dirs), ...nested])].slice(0, 40);
   const ids = [...new Set(items.flatMap(i => i.ids))];
-  const found = new Map();
-  try { for (let i = 0; i < ids.length; i += 400) for (const c of (await postJSON('/api/git/find-commits', { dirs, ids: ids.slice(i, i + 400) })).commits) found.set(c.id, c); } catch { return; }
-  if (S.current !== session) return;
+  const found = new Map(), quiet = items.filter(i => i.quiet);
+  try {
+    for (let i = 0; i < ids.length; i += 400) for (const c of (await postJSON('/api/git/find-commits', { dirs, ids: ids.slice(i, i + 400) })).commits) found.set(c.id, c);
+    for (let i = 0; i < quiet.length; i += 200) {
+      const part = quiet.slice(i, i + 200);
+      const { commits } = await postJSON('/api/git/commits-between', { dirs, windows: part.map(q => ({ from: q.from, to: q.at, dirs: q.dirs })) });
+      part.forEach((q, k) => { q.hits = commits.filter(c => c.in.includes(k)).filter((c, _, all) => PLogic.madeBy(c, q.cmd, q.out, { here: c.here.includes(k), alone: all.filter(x => x.here.includes(k)).length === 1 })); });
+    }
+  } catch { return; }
+  if (S.current !== session || S.gen !== gen) return;
+  const before = S.commits.length;
   for (const it of items) {
-    if (!it.el.isConnected) continue;
+    // (Not in the page yet for the older part of a long chat: renderOlder is still building it.)
     let at = it.el.closest('.steps') || it.el;
     while (at.nextElementSibling?.classList.contains('commitnote')) at = at.nextElementSibling;
-    for (const id of it.ids) {
-      const c = found.get(id);
-      // Made while this step ran (or shortly before it reported): 30 minutes back, 2 forward.
-      if (!c || !c.own || c.at < it.at - 30 * 60e3 || c.at > it.at + 2 * 60e3 || (c.summary || '').trim() !== it.made.get(id) || S.commits.some(x => x.sha === c.sha)) continue;
+    const add = c => {
+      if (S.commits.some(x => x.sha === c.sha)) return;
       S.commits.push({ sha: c.sha, summary: c.summary, dirs: [c.repo], at: c.at });
       const n = document.createElement('div'); n.className = 'sysnote inreply commitnote';
       n.innerHTML = `<span class="dot ok"></span><span class="st">Committed</span><span class="sm" title="${esc(c.summary)}\n${esc(tilde(c.repo))}">${esc(c.sha.slice(0, 7))} ${esc(c.summary)}</span><button class="linkbtn" data-commit="${esc(c.sha)}" title="Show this commit's diff in the Git view">View diff</button>`;
       at.after(n); at = n;
+    };
+    for (const id of it.ids) {
+      const c = found.get(id);
+      // Made while this step ran (or shortly before it reported): 30 minutes back, 2 forward.
+      if (c && c.own && c.at >= it.at - 30 * 60e3 && c.at <= it.at + 2 * 60e3 && (c.summary || '').trim() === it.made.get(id)) add(c);
     }
+    for (const c of it.hits || []) add(c);
   }
   S.commits.sort((a, b) => a.at - b.at);
+  if (S.commits.length !== before) window.dispatchEvent(new Event('prompter-commits')); // workspace.js
 }
 // What the CLI reports about a tool result beyond its text (the event's `detail`, e.g. the Claude
 // provider's stream.js): the patch an edit really made replaces the diff worked out from the
@@ -2023,7 +2045,7 @@ async function fillSubchat(el, id) {
     if (m.message.role === 'user') continue;
     if (b.type === 'text' && b.text?.trim()) log.appendChild(md(b.text));
     else if (b.type === 'thinking' && b.thinking?.trim()) { const t = document.createElement('div'); t.className = 'subthink'; t.textContent = b.thinking.trim(); log.appendChild(t); }
-    else if (b.type === 'tool_use') { const t = makeTool(b); S.toolEls.set(b.id, t); log.appendChild(t); n++; lastUse = b; }
+    else if (b.type === 'tool_use') { const t = makeTool(b, m.ts); S.toolEls.set(b.id, t); log.appendChild(t); n++; lastUse = b; }
   }
   // The step's own line says how far the agent is and what it is doing now, so it can be followed
   // with the step folded.
@@ -2707,7 +2729,7 @@ function addMessage(rec) {
         if (S.live?.thinkEl) { settleThinking(S.live.thinkEl); S.live.thinkEl = null; S.live.thinking = ''; }
       } else if (b.type === 'thinking') {
         if (S.live?.thinkEl) { setThinking(S.live.thinkEl, b.thinking); settleThinking(S.live.thinkEl); S.live.thinkEl = null; S.live.thinking = ''; } else addThinking(c, b.thinking);
-      } else if (b.type === 'tool_use') { const el = makeTool(b); S.toolEls.set(b.id, el); addToolToTurn(c, el); }
+      } else if (b.type === 'tool_use') { const el = makeTool(b, rec.ts); S.toolEls.set(b.id, el); addToolToTurn(c, el); }
     }
   }
 }
@@ -3488,7 +3510,7 @@ async function openSession(id) {
   closeStream();
   S.gen = (S.gen || 0) + 1; // what is still being built for the chat left behind (renderOlder) stops
   S.tailAt = 0;
-  S.pendingProv = null; S.current = id; S.suggest = null; browserScope(id); restoreDraft(); loadRunOpts(); syncProvider(); S.toolEls.clear(); S.feeds.clear(); S.feedStats.clear(); S.wf.clear(); S.agentModel.clear(); S.agentRuns.clear(); S.agentIds.clear(); S.commits = []; S.edited = []; S.touched = []; S.seen.clear(); S.live = null; S.ctx = null; S.coldArmed = 0; S.fallback = null;
+  S.pendingProv = null; S.current = id; S.suggest = null; browserScope(id); restoreDraft(); loadRunOpts(); syncProvider(); S.toolEls.clear(); S.feeds.clear(); S.feedStats.clear(); S.wf.clear(); S.agentModel.clear(); S.agentRuns.clear(); S.agentIds.clear(); S.commits = []; S.lastCd = null; S.edited = []; S.touched = []; S.seen.clear(); S.live = null; S.ctx = null; S.coldArmed = 0; S.fallback = null;
   S.cost = null; S.costMap = null; renderCost(); // never show the previous session's figure while this one loads
   S.wakes = []; renderWakes(); // nor what the previous session waits for (loadQueue loads this one's)
   document.body.classList.remove('home');
@@ -3628,7 +3650,7 @@ function drawEnd() {
 function newSession(cwd) {
   saveDraft(); stashRunOpts();
   closeStream();
-  S.current = null; S.tailAt = 0; browserScope(''); S.pendingProv = null; restoreDraft(); loadRunOpts(); S.cwd = null; S.meta = null; S.fallback = null; if (!syncProvider()) sanitizeRunOpts(); startOnDefaultModel(); S.cost = null; S.costMap = null; S.toolEls.clear(); S.feeds.clear(); S.feedStats.clear(); S.wf.clear(); S.agentModel.clear(); S.agentRuns.clear(); S.agentIds.clear(); S.commits = []; S.edited = []; S.touched = []; S.seen.clear(); S.live = null; S.ctx = null;
+  S.current = null; S.tailAt = 0; browserScope(''); S.pendingProv = null; restoreDraft(); loadRunOpts(); S.cwd = null; S.meta = null; S.fallback = null; if (!syncProvider()) sanitizeRunOpts(); startOnDefaultModel(); S.cost = null; S.costMap = null; S.toolEls.clear(); S.feeds.clear(); S.feedStats.clear(); S.wf.clear(); S.agentModel.clear(); S.agentRuns.clear(); S.agentIds.clear(); S.commits = []; S.lastCd = null; S.edited = []; S.touched = []; S.seen.clear(); S.live = null; S.ctx = null;
   if (cwd) { CFG.newCwd = cwd; saveCfg(); }
   window.dispatchEvent(new Event('prompter-session'));
   document.body.classList.add('home');

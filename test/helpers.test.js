@@ -225,3 +225,29 @@ test('folder search includes older sessions, removes duplicates and respects hid
   assert.deepStrictEqual(H.folderMatches(paths, [paths[3]], ' WORK/folder3 '), paths.slice(30));
   assert.deepStrictEqual(H.folderMatches(paths, [paths[39]], 'folder39'), []);
 });
+
+test('pickRepo: the repository with most of the session\'s commits, a parent of others last', () => {
+  const r = (path, o = {}) => ({ path, ...o }), c = (dir, at = 1) => ({ dirs: [dir], at });
+  const top = r('/w/brain', { own: true, ahead: 5 }), a = r('/w/brain/a'), b = r('/w/brain/b'), all = [top, a, b];
+  assert.strictEqual(H.pickRepo([top, a, b], [c('/w/brain'), c('/w/brain'), c('/w/brain/a'), c('/w/brain/b'), c('/w/brain/b')], all), '/w/brain/b');
+  assert.strictEqual(H.pickRepo([top, a], [c('/w/brain')], all), '/w/brain', 'only looked into a');
+  assert.strictEqual(H.pickRepo([top, r('/w/brain/a', { changes: 2 })], [c('/w/brain')], all), '/w/brain/a');
+  assert.strictEqual(H.pickRepo([r('/w/brain'), a], [], all), '/w/brain/a');
+  assert.strictEqual(H.pickRepo([top], [], all), '/w/brain');
+  assert.strictEqual(H.pickRepo([], [c('/w/x')], []), '/w/x', 'known before the list is');
+  assert.strictEqual(H.pickRepo([], [], []), null);
+  // Submodules and worktrees make no parent.
+  const rl = r('/rl'), o = r('/other');
+  assert.strictEqual(H.pickRepo([rl, o], [c('/rl'), c('/rl'), c('/other')], [rl, o, r('/rl/sub', { submodule: true }), r('/rl/wt', { worktreeOf: '/rl' })]), '/rl');
+});
+
+test('mayCommit and madeBy: commits of commands that print no id', () => {
+  for (const x of ['cd /a && git commit -q -F m.txt', 'git -C /a commit -qm x', 'python3 tools/commit_paths.py -F m -- a']) assert.ok(H.mayCommit(x), x);
+  for (const x of ['git status', 'ls', 'git log -3; echo commit']) assert.ok(!H.mayCommit(x), x);
+  const c = { sha: '1234567890abcdef', summary: 'Fix the thing' };
+  assert.ok(H.madeBy(c, 'git commit -qF m', '1234567 Fix', { here: false, alone: false }));
+  assert.ok(H.madeBy(c, 'git commit -qm "Fix the thing"', '', { here: false, alone: false }));
+  assert.ok(H.madeBy(c, 'git commit -qF m', '', { here: true, alone: true }));
+  assert.ok(!H.madeBy(c, 'git commit -qF m', '', { here: true, alone: false }));
+  assert.ok(!H.madeBy(c, 'git commit -qF m', '', { here: false, alone: true }));
+});

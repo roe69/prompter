@@ -588,6 +588,9 @@ folder button under the message box names it beside the session's folder:
   group sits above the file tree; a click makes that repository the project.
   For a new session, the list is the chosen folder's repositories, the ones
   without work in them behind **Show n more**.
+- The Git view opens on the repository the session made the most commits in.
+  The repository of a parent folder that only holds others comes last. One you
+  pick yourself stays until the session commits again.
 - Switching views keeps the repository: Code opens the one Git shows, Git
   opens the one Code shows. In Git, a double click on a changed file opens it
   in the editor.
