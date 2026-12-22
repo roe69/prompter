@@ -6,7 +6,7 @@
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
-const { spawnClaude } = require('./bin');
+const { spawnClaude, resolveLauncher } = require('./bin');
 const { cleanEnv, strippedVars } = require('./env');
 const { readSettingsModel, readSpinnerVerbs } = require('./settings');
 const { stopProcess } = require('../../proc');
@@ -50,9 +50,15 @@ function claudeControl({ cwd, sessionId, requests, timeoutMs = 30000, extraArgs 
 const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-let catalogCache = { at: 0, data: null, pending: null };
+// Which CLI build answered: its program file and when it was written. An update (the CLI's own or
+// Prompter's, ../../cliUpdates.js) changes it, and the catalog is read again at once.
+function cliStamp() {
+  try { const l = resolveLauncher(); if (!l) return ''; const f = fs.realpathSync((l.prefix || []).find(a => /\.[cm]?js$/i.test(a)) || l.file); const st = fs.statSync(f); return `${f}|${st.mtimeMs}`; } catch { return ''; }
+}
+let catalogCache = { at: 0, data: null, pending: null, stamp: '' };
 async function getCatalog(force) {
-  if (!force && catalogCache.data && Date.now() - catalogCache.at < 2 * 60 * 1000) return catalogCache.data;
+  const stamp = cliStamp();
+  if (!force && catalogCache.data && catalogCache.stamp === stamp && Date.now() - catalogCache.at < 2 * 60 * 1000) return catalogCache.data;
   if (catalogCache.pending) return catalogCache.pending;
   catalogCache.pending = (async () => {
     // Second read without user settings: a `model` in settings.json is added to the CLI's list
@@ -82,7 +88,7 @@ async function getCatalog(force) {
       strippedVars,
       settingsModel: readSettingsModel(),
     };
-    catalogCache = { at: Date.now(), data, pending: null };
+    catalogCache = { at: Date.now(), data, pending: null, stamp };
     return data;
   })();
   try { return await catalogCache.pending; } finally { catalogCache.pending = null; }

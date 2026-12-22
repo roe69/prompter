@@ -145,7 +145,13 @@ module.exports = {
       }).catch(() => null).finally(() => { modelsBusy = null; });
       return modelsBusy;
     }
+    // The CLI's program file and when it was written: an update changes it, and the list is asked for again.
+    let seenStamp = null;
+    function cliStamp() { try { const l = cli.resolve(); if (!l) return ''; const f = fs.realpathSync((l.prefix || []).find(a => /\.[cm]?js$/i.test(a)) || l.file); return `${f}|${fs.statSync(f).mtimeMs}`; } catch { return ''; } }
     async function liveModels(recheck) {
+      const stamp = cliStamp();
+      if (seenStamp !== null && stamp !== seenStamp) { recheck = true; catalogCache = null; versionLine = null; }
+      seenStamp = stamp;
       const c = saved();
       // Nothing saved yet: wait a moment for the CLI, then show the seed until its list is in.
       if (!c || recheck) { const got = await Promise.race([refreshModels(), new Promise(res => setTimeout(() => res(null), recheck ? 15000 : 4000).unref())]); return got && got.length ? got : c ? c.list : null; }

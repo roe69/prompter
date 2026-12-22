@@ -3637,6 +3637,7 @@ function newSession(cwd) {
   renderList(); splitNotify(); setBusy(false); setCtx(null); renderCost(); syncPills(); updateCache(); S.queueItems = []; S.earlyQueue = []; renderQueue(); S.wakes = []; renderWakes();
   if (S.view === 'term') setView('chat');
   $('#input').focus();
+  refreshModels();
   renderSetup();
 }
 
@@ -4062,6 +4063,9 @@ function modelRow(m, cur, isDefault) {
   return `<div class="mi mrowm ${cur ? 'cur' : ''} ${bad ? 'bad' : ''}" data-model="${esc(m.id)}" title="${esc(tip)}">${icon('check', 'i check')}<span class="mt"><b>${esc(m.label)}${isDefault ? ' <em class="def" title="New chats start on this model">default</em>' : ''}${m.catalog && !m.catalog.description ? ' <em class="al" title="Your account offers this model in the CLI, but the desktop app does not list it">unlisted</em>' : ''}</b><small>${esc([m.contextWindow ? fmtWindow(m.contextWindow) + ' context' + (m.window1m ? `, ${fmtWindow(m.window1m)} available` : '') : m.window1m ? fmtWindow(m.window1m) + ' context' : '', m.maxOutputTokens ? fmtWindow(m.maxOutputTokens) + ' out' : '', pr].filter(Boolean).join(` ${GL.dot} `))}</small></span>${statusIcon(m)}<button class="star ${fav ? 'on' : ''}" data-fav="${esc(m.id)}" title="${fav ? 'Remove from favourites' : 'Add to favourites'}">${fav ? GL.starOn : GL.starOff}</button></div>`;
 }
 let modelPoll = null;
+// The lists come from the CLIs, which update themselves: read again at a new session or when the
+// menu opens, if the kept copy is over 30 s old (the server asks the CLI again when it changed).
+const refreshModels = () => { if (Date.now() - (S.modelsAt || 0) > 30e3) loadModels(); };
 async function loadModels(opts = {}) {
   const q = opts.recheck ? '?recheck' : opts.probe ? '?probe' : '';
   const pid = provId();
@@ -4104,8 +4108,7 @@ async function pickOtherModel(pid, id) {
 }
 RENDER.modelMenu = (fromPoll) => {
   const menu = $('#modelMenu');
-  // The lists come from the CLIs, which update themselves: read again when the menu opens (the kept copy shows meanwhile).
-  if (!fromPoll && (!S.models || Date.now() - (S.modelsAt || 0) > 60e3)) loadModels();
+  if (!fromPoll) refreshModels();
   if (!fromPoll) loadOtherModels();
   const list = allModels(), cur = CFG.customModel.trim() ? '__custom' : CFG.model;
   const keepScroll = menu.querySelector('.mlist')?.scrollTop;
