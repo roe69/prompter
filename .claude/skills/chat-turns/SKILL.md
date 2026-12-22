@@ -40,6 +40,7 @@ One CLI process per turn, detached, its output tailed from files; the window rep
 - The status line under a reply: `renderWork` (label from `setWork`/`workLabel`, timer, tokens). A command that
   sleeps first counts down there: `noteSleep`/`sleepLeft` (`S.sleeps`), parsed by `PWait.sleepSeconds` in
   `src/web/helpers.js` (tested in `test/helpers.test.js`); `waitingText` does the same for a background sleep.
+- `PWait.workStatus` shows "Waiting for output" after 5 s without live text. Only text deltas refresh `S.live.lastTextAt`. The elapsed timer covers the whole turn.
 - The chip for a GitHub run a wait is for (waiting line and wake-up rows): section "the GitHub run a wait is for" in
   `app.js` (`runChip`, `S.ghRuns`); the command is read by `PWait.ghRun`, the run by `/api/git/session-run`
   (`sessionRun` in `src/server/git/service.js`). Only background commands and wake-ups get one.
