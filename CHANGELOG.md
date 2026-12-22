@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- The reply status switches from "Writing" to "Waiting for output" after five seconds without new text. The timer shows elapsed time for the whole turn.
+
 ## [0.1.64]
 
 ### Fixed
