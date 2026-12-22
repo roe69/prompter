@@ -40,7 +40,7 @@ The owner's prompts and the commits are the evidence; the skills are what must m
 - Check before writing: `grep -rn "<key words>" .claude/skills AGENTS.md` and the memory folder; a contradiction
   between two of them is the most valuable find. Fix the stale side.
 - The prompt log is this computer's only, and holds other chats' requests for this repo too: that is wanted.
-- A skill's "last edited" is its file time (nothing here is in git).
+- A skill's "last edited" is its file time (a pull or checkout resets it): `git log -1 --format=%cr -- <file>` is the real one.
 
 ## Keep this current
 If you had to search for something this skill should have told you, or found a line here wrong, fix this file

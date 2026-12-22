@@ -15,7 +15,8 @@ argument-hint: "[version, or which step]"
   `electron/updater/`: how installed copies find a release.
 - `CHANGELOG.md`, `package.json`, `package-lock.json`: the version. `.githooks/`: what a commit and a push must pass.
 - `scripts/use-build.js`: the installed copy on this machine.
-- `scripts/packaging`, `scripts/codesign`, `scripts/verify-package.js`, `scripts/smoke-packaged.js`: what the build
+- `scripts/packaging`, `scripts/codesign`, `scripts/verify-package.js`, `scripts/smoke-packaged.js`, `scripts/electron-builder-afterpack.js`,
+  `scripts/rebuild-native.js`, `scripts/make-icons.js`, `scripts/ci/lan-artifact.sh`, `electron/squirrel.js`: what the build
   jobs run to pack, sign and check an installer.
 
 ## Recipe

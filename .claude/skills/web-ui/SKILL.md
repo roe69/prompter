@@ -75,6 +75,7 @@ Plain JS and CSS, no build step, served to the window from `src/web/`.
 - To draw agent rows in a test copy without a turn: in the page call `addMessage` with an assistant message holding an `Agent` tool_use, then `onTask({ id, status: 'started', tool, kind: 'local_agent', at })`, `addSubagentMessage({ type: 'sub', parent: tool, at, message })` and `renderTasks()`. A DevTools size override (`Emulation.setDeviceMetricsOverride`) lasts only for the socket that set it.
 - A reply's footer (`.bfoot`): built in `closeAssistant` (Copy, `replyTime`), filled by `turnFootHtml`/`setTurnMeta` (models, duration, cost).
 - `src/web/app.css`, `src/web/themes.css`, `src/web/theme.js`: colours come from theme tokens (`docs/THEMES.md`).
+- The shell around the window: `electron/menu.js`, `electron/tray.js`, `electron/windowState.js`, `electron/contextMenu.js` (native menus).
 - `src/web/agent.js`: what the `app_*` MCP tools call in the window.
 
 - Trap: live text (timers, token counts, "active ... ago") in a `flex-wrap` row makes the line count flip each tick near one width, and the chat jumps. Give such text `flex: 1 1 0` with a fixed `min-width` and ellipsis, in a row whose width does not follow its content (`#workText` in `.working`, `.wt` in `#agentRow`). Find it in a test copy by counting ResizeObserver callbacks on `#msgs`/`#composer` while changing the text.
