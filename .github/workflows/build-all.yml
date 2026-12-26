@@ -839,8 +839,9 @@ jobs:
             gh api -X DELETE "repos/$REPO/releases/$id"
           done
           echo "id=$keep" >> "$GITHUB_OUTPUT"
-          # A draft has no tag yet: point it at the commit just built.
-          gh api -X PATCH "repos/$REPO/releases/$keep" -F draft=true -f target_commitish="$GITHUB_SHA" > /dev/null ||
+          # A draft has no tag yet: point it at the commit just built. Always name the tag: GitHub
+          # gives a draft edited without one an "untagged-..." tag and publishes it under that.
+          gh api -X PATCH "repos/$REPO/releases/$keep" -F draft=true -f tag_name="$TAG" -f name="$TAG" -f target_commitish="$GITHUB_SHA" > /dev/null ||
             echo "::warning::Could not take $TAG back to a draft - replacing its assets while it is public."
 
           echo "Replacing assets on $TAG (id=$keep)."
@@ -868,7 +869,7 @@ jobs:
             fi
           done
           if [ "$failed" -ne 0 ]; then
-            gh api -X PATCH "repos/$REPO/releases/$keep" -f name="$TAG (INCOMPLETE - do not publish)" || true
+            gh api -X PATCH "repos/$REPO/releases/$keep" -f tag_name="$TAG" -f name="$TAG (INCOMPLETE - do not publish)" || true
             exit 1
           fi
           managed() {
@@ -948,16 +949,17 @@ jobs:
           REPO: ${{ env.RELEASE_REPO }}
           ID: ${{ steps.draft_sync.outputs.id || steps.create.outputs.id }}
           CHANNEL: ${{ needs.preflight.outputs.channel }}
+          TAG: ${{ needs.preflight.outputs.tag }}
         run: |
           if [ -z "$ID" ]; then
             echo "::error::No release id to publish."
             exit 1
           fi
           if [ "$CHANNEL" = "prerelease" ]; then
-            gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -F prerelease=true -f make_latest=false \
+            gh api -X PATCH "repos/$REPO/releases/$ID" -f tag_name="$TAG" -F draft=false -F prerelease=true -f make_latest=false \
               --jq '"Published \(.tag_name) as a pre-release: \(.html_url)"'
           else
-            gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -F prerelease=false -f make_latest=true \
+            gh api -X PATCH "repos/$REPO/releases/$ID" -f tag_name="$TAG" -F draft=false -F prerelease=false -f make_latest=true \
               --jq '"Published \(.tag_name) as the latest release: \(.html_url)"'
           fi
 

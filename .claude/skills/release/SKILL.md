@@ -62,7 +62,7 @@ argument-hint: "[version, or which step]"
   `gh api repos/roe69/prompter/check-runs/<job id>/annotations` for why the runner ended it ("lost
   communication" = the self-hosted machine went away, not the code). Start the build again with step 7, not
   with a re-run of the failed job: `cleanup-artifacts` has already removed what the other jobs built.
-- "Draft release" fails with an HTML page ("Unicorn"): a GitHub error during an upload, not the code; the draft lacks a file (a full set is 17 assets) and was not published. Step 7 again with the same version replaces it.
+- "Draft release" fails with an HTML page ("Unicorn"): a GitHub error during an upload, not the code; the draft lacks a file (a full set is 17 assets) and was not published. Step 7 again with the same version replaces it; then check the release's tag is `vx.y.z`, not `untagged-...` (if it is: create the tag ref, PATCH the release's `tag_name`, delete the stray tag).
 - "Install Linux packaging tools" exit 100 with "File has unexpected size ... Mirror sync in progress?": a stale Ubuntu mirror or proxy; the step now fetches lists `By-Hash`, retries and falls back to the old lists. If it still fails, read the log, not a re-run.
 - Each self-hosted runner is switched on by a repository variable (`gh variable list -R roe69/prompter`,
   `docs/BUILDING.md`); another chat may be setting one up. Do not flip a variable to get a build through: ask.
