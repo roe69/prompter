@@ -364,7 +364,23 @@ const PWait = (() => {
     if (job) return { id: null, slug, job };
     return typeof inp.url === 'string' && /\/actions\/(runs|jobs)\/\d/.test(inp.url) ? ghRun(inp.url) : null;
   }
-  return { workStatus, sleepSeconds, duration, ghRun, ghRunInput };
+  /**
+   * Whether a command only waits for something else (a sleep, a loop that looks and sleeps, a watch
+   * on GitHub) and so shows as "Waiting"; anything else is work of its own and shows as "Running".
+   */
+  function onlyWaits(command) {
+    const cmd = String(command || '');
+    return sleepSeconds(cmd) > 0 || /(^|[\s;&|({])(while|until|for)\b[\s\S]*\b(sleep|Start-Sleep)\b/i.test(cmd)
+      || /\bgh(?:\.exe)?\s+(?:run\s+watch\b|pr\s+checks\b[^\n;&|]*--watch\b)/i.test(cmd) || /\btail\b[^\n;&|]*\s--pid\b/.test(cmd);
+  }
+  /** A running command's reason, to stand after "Running": without a "Running" or "Waiting for" of its own. */
+  function runningLabel(reason) {
+    const text = String(reason || '').trim();
+    if (/^Terminal: /.test(text)) return ''; // no reason was given: the command stands beside it
+    const cut = text.replace(/^(?:running|(?:wait|waiting)\s+(?:for|on|until))\b[\s:]*/i, '');
+    return cut ? cut[0].toUpperCase() + cut.slice(1) : '';
+  }
+  return { workStatus, sleepSeconds, duration, ghRun, ghRunInput, onlyWaits, runningLabel };
 })();
 // ---------- links to files on this computer ----------
 // A reply's Markdown link may name a local file instead of a web page: `[notes](docs/notes.md)`,

@@ -1073,6 +1073,14 @@ body.collapsed #thread { padding-top: 52px; }
 .working[hidden] { display: none; }
 .working.waiting { flex-wrap: wrap; row-gap: 2px; color: var(--text2); }
 .working.waiting > svg { color: var(--accentText); animation: none; }
+/* Something the agent left running, as opposed to a wait: a green dot in place of the clock. */
+.rundot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: trpulse 1.2s steps(6) infinite; }
+.working.waiting > .rundot { display: none; margin: 0 4px; }
+.working.waiting.running > .rundot { display: block; }
+.working.waiting.running > svg { display: none; }
+.runtag { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 20px; padding: 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); font-size: 11.5px; font-weight: 600; }
+.witem.running { padding-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .rundot { animation: none; } }
 #workRuns { display: contents; }
 .runchip { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 260px; height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: 10px; background: var(--inset); color: var(--text2); font: inherit; font-size: 11.5px; cursor: pointer; }
 .runchip:hover { background: var(--hover); color: var(--text); }
@@ -1537,6 +1545,7 @@ body.home #wakeRow, body.home #agentRow, body.home #queueRow { display: none !im
 .item .ago { min-width: 22px; text-align: right; }
 .item .ago.warm { color: var(--accentText); }
 .item .ago.wait { color: var(--accentText); display: inline-flex; align-items: center; gap: 3px; }
+.item .ago.wait.running { color: var(--ok); gap: 5px; }
 .item .ago.wait .i { width: 11px; height: 11px; }
 .group[data-key="__active"] > .ghead .i:not(.chev) { color: var(--accentText); }
 

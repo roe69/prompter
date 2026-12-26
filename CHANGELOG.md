@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- A command an agent leaves running (a dev server, a build) shows as "Running" with a green mark, above the message box, in the status line and in the sidebar. "Waiting" is for timers and commands that only wait.
+
 ## [0.1.66]
 
 ### Fixed

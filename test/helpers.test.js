@@ -171,6 +171,16 @@ test('workStatus: a progress message does not leave a long-running turn writing'
   assert.strictEqual(H.workStatus('Writing', '', 10, at, later), 'Waiting (10s left)');
 });
 
+test('onlyWaits: a command that waits, against one that does work', () => {
+  for (const c of ['sleep 30 && gh run view 1', 'until test -f done; do sleep 5; done', 'gh run watch 123 --exit-status', 'cd x && gh pr checks 4 --watch', 'tail --pid=42 -f /dev/null']) assert.strictEqual(H.onlyWaits(c), true, c);
+  for (const c of ['cd /x/app && npm start', 'npm run build', 'for f in *.js; do node $f; done', 'gh run download 123', '', undefined]) assert.strictEqual(H.onlyWaits(c), false, c);
+});
+test('runningLabel: the reason without a second "Running"', () => {
+  assert.strictEqual(H.runningLabel('Running the new app'), 'The new app');
+  assert.strictEqual(H.runningLabel('waiting for the build'), 'The build');
+  assert.strictEqual(H.runningLabel('Dev server'), 'Dev server');
+  assert.strictEqual(H.runningLabel('Terminal: npm start'), '');
+});
 test('sleepSeconds: the time a command spends waiting, when the text says it', () => {
   assert.strictEqual(H.sleepSeconds("sleep 580; timeout 60 ssh -o BatchMode=yes mac-arm 'date'"), 580);
   assert.strictEqual(H.sleepSeconds('sleep 30 && gh run view 1'), 30);

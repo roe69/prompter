@@ -215,7 +215,7 @@ function createWakes({ file = null, deliver, changed = () => {}, resolveSession 
     const t = mine.filter(w => w.kind === 'timer').sort((a, b) => a.due - b.due)[0];
     if (t) return { kind: 'timer', reason: t.reason, due: t.due };
     const c = mine.sort((a, b) => a.startedAt - b.startedAt)[0];
-    return c ? { kind: c.kind, reason: c.reason, startedAt: c.startedAt, timeoutAt: c.timeoutAt || null } : null;
+    return c ? { kind: c.kind, reason: c.reason, command: c.command, startedAt: c.startedAt, timeoutAt: c.timeoutAt || null } : null;
   };
 
   /** Startup: bring back what was waiting when Prompter last quit. */

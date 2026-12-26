@@ -207,6 +207,8 @@ const IC = {
 // A chat at work has no spinner in its sidebar row: a light moves back and forth over its title
 // (.item.busy .t), which leaves the row's width to the title. Same shared clock as the spinners.
 const flashPhase = () => `animation-delay:-${Math.round((document.timeline?.currentTime ?? performance.now()) % 3600)}ms`;
+// The mark of something running (a command left on its own); in step after a redraw, like spinHtml.
+const runDot = () => `<span class="rundot" style="animation-delay:-${Math.round((document.timeline?.currentTime ?? performance.now()) % 1200)}ms"></span>`;
 const spinHtml = (extra = '') => `<span class="spin" style="animation-delay:-${Math.round((document.timeline?.currentTime ?? performance.now()) % 800)}ms"${extra}></span>`;
 const icon = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${IC[n] || IC.tool}</svg>`;
 
@@ -372,14 +374,17 @@ function itemHtml(s, side) {
 // A chat waiting for a wake-up shows that in its time column, with the clock: how long until a
 // timer is due, or how long a command has been waited on. Not the cache countdown, which says
 // nothing about when the chat goes on (the cache can still go cold during a long wait).
+// A wake-up on a command that does work of its own (a dev server, a build): shown as running, not waiting.
+const wakeRuns = w => !!w && (w.kind === 'terminal' || w.kind === 'command') && !PWait.onlyWaits(w.command);
 function waitChip(s) {
   const w = s.wake, now = Date.now(), m = ms => { const v = Math.max(0, Math.round(ms / 60000)); return v < 60 ? `${v}m` : `${Math.floor(v / 60)}h${v % 60 ? (v % 60) + 'm' : ''}`; };
   const timed = w && (w.kind === 'timer' || w.kind === 'schedule');
+  const runs = wakeRuns(w), label = runs && PWait.runningLabel(w.reason);
   const text = !w ? '' : timed ? (w.due ? m(w.due - now) : '') : m(now - w.startedAt);
   const tip = !w ? `Waiting to wake up: ${s.waiting} thing${s.waiting > 1 ? 's' : ''} the agent set`
     : w.kind === 'schedule' ? `Scheduled: ${w.reason}\n${w.human ? w.human + (w.due ? ', ' : '') : ''}${w.due ? `next at ${new Date(w.due).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${s.waiting > 1 ? `\n(${s.waiting} wake-ups and schedules)` : ''}`
-    : `Waiting: ${w.reason}\n${w.kind === 'timer' ? `wakes at ${new Date(w.due).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `running for ${text}${w.timeoutAt ? `, gives up at ${new Date(w.timeoutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ' in the terminal'}`}${s.waiting > 1 ? `\n(${s.waiting} wake-ups set)` : ''}`;
-  return `<span class="ago wait" title="${esc(tip)}">${icon('clock')}${text ? `<span>${text}</span>` : ''}</span>`;
+    : `${runs ? `Running${label ? ': ' + label : ''}` : `Waiting: ${w.reason}`}\n${w.kind === 'timer' ? `wakes at ${new Date(w.due).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `running for ${text}${w.timeoutAt ? `, gives up at ${new Date(w.timeoutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ' in the terminal'}`}${s.waiting > 1 ? `\n(${s.waiting} wake-ups set)` : ''}`;
+  return `<span class="ago wait ${runs ? 'running' : ''}" title="${esc(tip)}">${runs ? runDot() : icon('clock')}${text ? `<span>${text}</span>` : ''}</span>`;
 }
 // A row has no action buttons of its own: a click anywhere on it opens the chat, and every
 // action is in its menu (right-click, or the "more" button that takes the place of the time).
@@ -2942,7 +2947,7 @@ function trackBackground(ev) {
   if (ev.type === 'assistant' && Array.isArray(c)) {
     for (const b of c) if (b.type === 'tool_use' && b.input && b.input.run_in_background === true) {
       const label = String(b.input.description || toolInfo(b.name, b.input).arg || b.name || 'background task').split('\n')[0].slice(0, 120);
-      S.bg.set(b.id, { label, at: ev.ts ? Date.parse(ev.ts) || Date.now() : Date.now(), secs: typeof b.input.command === 'string' ? PWait.sleepSeconds(b.input.command) : 0, run: PWait.ghRunInput(b.input) });
+      S.bg.set(b.id, { label, at: ev.ts ? Date.parse(ev.ts) || Date.now() : Date.now(), secs: typeof b.input.command === 'string' ? PWait.sleepSeconds(b.input.command) : 0, waits: PWait.onlyWaits(b.input.command), run: PWait.ghRunInput(b.input) });
     }
   } else if (ev.type === 'user') {
     const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b.type === 'text' ? b.text : '')).join('\n') : '';
@@ -2951,13 +2956,16 @@ function trackBackground(ev) {
     if (Array.isArray(c)) for (const b of c) if (b.type === 'tool_result' && b.is_error) S.bg.delete(b.tool_use_id);
   }
 }
+// Whether any of it does work of its own, and does not only wait for something.
+const bgRuns = () => !S.bg.size || [...S.bg.values()].some(x => !x.waits);
 function waitingText() {
   const list = [...S.bg.values()], since = list.length ? Math.min(...list.map(x => x.at)) : S.waiting;
   const dur = PWait.duration((Date.now() - since) / 1000);
   if (!list.length) return `Still running in the background ${GL.dot} ${dur}`;
   // A task that sleeps first says how long it takes at least: count that down.
   const left = Math.ceil(Math.max(...list.map(x => (x.secs ? x.at + x.secs * 1000 - Date.now() : 0))) / 1000);
-  return `Waiting for ${list.length === 1 ? 'a background task' : list.length + ' background tasks'}: ${list.map(x => x.label).join(', ')} ${GL.dot} ${dur}${left > 0 ? ` ${GL.dot} ${PWait.duration(left)} left` : ''}`;
+  const head = bgRuns() ? `Running ${list.length === 1 ? '' : list.length + ' tasks '}in the background` : `Waiting for ${list.length === 1 ? 'a background task' : list.length + ' background tasks'}`;
+  return `${head}: ${list.map(x => x.label).join(', ')} ${GL.dot} ${dur}${left > 0 ? ` ${GL.dot} ${PWait.duration(left)} left` : ''}`;
 }
 // The reply's text is done but the run goes on: show what it waits for.
 function showWaiting() {
@@ -2968,7 +2976,7 @@ function showWaiting() {
   S.waiting = S.waiting || Date.now();
   hideWorking();
   const w = document.createElement('div'); w.className = 'working waiting'; w.id = 'working';
-  w.innerHTML = `${icon('clock')}<span id="workText"></span><span id="workRuns"></span><small>The reply continues by itself when it finishes. Stop ends the wait.</small>`;
+  w.innerHTML = `${icon('clock')}${runDot()}<span id="workText"></span><span id="workRuns"></span><small>The reply continues by itself when it finishes. Stop ends it.</small>`;
   thread().appendChild(w); renderWork(); scrollDown();
 }
 // Something arrived after the wait (the background task reported back): a normal reply again.
@@ -3482,7 +3490,7 @@ function renderWork() {
   if (S.tasks.size) renderTasks();
   const t = $('#workText'); if (!t) return;
   $('#working').hidden = workIsAgents();
-  if (S.waiting && $('#working')?.classList.contains('waiting')) { t.textContent = waitingText(); t.title = [...S.bg.values()].map(x => x.label).join('\n'); workRuns([...[...S.bg.values()].map(x => x.run), ...turnRunRefs()]); return; }
+  if (S.waiting && $('#working')?.classList.contains('waiting')) { $('#working').classList.toggle('running', bgRuns()); t.textContent = waitingText(); t.title = [...S.bg.values()].map(x => x.label).join('\n'); workRuns([...[...S.bg.values()].map(x => x.run), ...turnRunRefs()]); return; }
   workRuns(turnRunRefs());
   const now = Date.now();
   const secs = S.startedAt ? Math.round((now - S.startedAt) / 1000) : 0;
@@ -5628,8 +5636,9 @@ function renderWakes() {
       return `<div class="witem" data-w="${esc(w.id)}">${icon('clock', 'i wic')}<span class="wt" title="${esc(w.prompt || '')}"><b>Scheduled:</b> ${esc(w.reason)}</span><span class="wd" title="${esc(w.cron || '')}">${esc(when)}</span><button class="qb" data-wcancel="1" title="Cancel: asks the agent to delete this scheduled task">${icon('x')}</button></div>`;
     }
     const chips = runChip(PWait.ghRun(w.command || w.reason), (w.startedAt || w.at || Date.now()) - 600000), many = chips.split('data-ghrun=').length > 2;
-    const detail = w.kind === 'timer' ? `wakes at ${clockTime(w.due)} ${GL.dot} in ${span(w.due - now)}` : w.kind === 'terminal' ? `running in the terminal for ${span(now - w.startedAt)}` : `running for ${span(now - w.startedAt)} ${GL.dot} checks in every ${span(w.checkInMs || 60000)} ${GL.dot} gives up at ${clockTime(w.timeoutAt)}`;
-    return `<div class="witem${many ? ' multi' : ''}" data-w="${esc(w.id)}">${w.kind === 'timer' ? icon('clock', 'i wic') : spinHtml()}<span class="wt"><b>Waiting:</b> ${esc(w.reason)}</span><span class="wd" title="${esc(w.command || '')}">${w.command ? `<code>${esc(w.command.split('\n')[0].slice(0, 60))}</code> ${GL.dot} ` : ''}${esc(detail)}</span>${many ? '' : chips}<button class="qb" data-wcancel="1" title="Cancel: the session is not woken for this">${icon('x')}</button>${many ? `<div class="wruns">${chips}</div>` : ''}</div>`;
+    const runs = wakeRuns(w), label = runs ? PWait.runningLabel(w.reason) : w.reason;
+    const detail = w.kind === 'timer' ? `wakes at ${clockTime(w.due)} ${GL.dot} in ${span(w.due - now)}` : w.kind === 'terminal' ? `${runs ? '' : 'running '}in the terminal for ${span(now - w.startedAt)}` : `${runs ? '' : 'running '}for ${span(now - w.startedAt)} ${GL.dot} checks in every ${span(w.checkInMs || 60000)} ${GL.dot} gives up at ${clockTime(w.timeoutAt)}`;
+    return `<div class="witem${many ? ' multi' : ''}${runs ? ' running' : ''}" data-w="${esc(w.id)}">${w.kind === 'timer' ? icon('clock', 'i wic') : runs ? '' : spinHtml()}${runs ? `<span class="runtag">${runDot()}Running</span>` : ''}${runs && !label ? '' : `<span class="wt">${runs ? '' : '<b>Waiting:</b> '}${esc(label)}</span>`}<span class="wd" title="${esc(w.command || '')}">${w.command ? `<code>${esc(w.command.split('\n')[0].slice(0, 60))}</code> ${GL.dot} ` : ''}${esc(detail)}</span>${many ? '' : chips}<button class="qb" data-wcancel="1" title="${runs ? 'Stop this command' : 'Cancel: the session is not woken for this'}">${icon('x')}</button>${many ? `<div class="wruns">${chips}</div>` : ''}</div>`;
   }).join('');
 }
 async function loadWakes() {
