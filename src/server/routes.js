@@ -392,10 +392,13 @@ function createRouter(ctx) {
     const item = queue.add(sid, { ...body, sessionId: sid });
     // Nothing running any more (it ended while this was on its way): send it now.
     const started = activeBySession.has(sid) ? null : await queue.drain(sid);
+    // Sent after Stop, while the stopped turn is still ending: it goes out when that has ended,
+    // like a message sent a moment later, ahead of the messages that waited.
+    const ending = started ? null : runs.forSession(sid);
+    if (ending && typeof runs.stopping === 'function' && runs.stopping(ending)) { queue.front(sid, item.id); runs.resumeAfterStop(ending); }
     // Its reply has ended and only background work runs: into that turn at once.
-    if (!started && !sendWhileWaiting(sid)) { const cur = runs.forSession(sid); if (cur && typeof runs.endSuggestWait === 'function') runs.endSuggestWait(cur); }
-    const items = queue.list(sid);
-    return { items, queued: items.some(q => q.id === item.id) ? item.id : null, started };
+    else if (!started && !sendWhileWaiting(sid)) { const cur = runs.forSession(sid); if (cur && typeof runs.endSuggestWait === 'function') runs.endSuggestWait(cur); }
+    return { items: queue.shown(sid), queued: queue.list(sid).some(q => q.id === item.id) ? item.id : null, started };
   }
   // A queued message (a wake-up's too) whose turn could not start when its moment came, because
   // the session was busy in a way that ends without a turn end (an agent started from a shell
@@ -1264,7 +1267,7 @@ function createRouter(ctx) {
     if (seg[1] === 'api' && seg[2] === 'queue' && seg[3]) {
       const sid = seg[3];
       if (!validSessionId(sid)) return json(res, 400, { error: 'bad session id' });
-      if (req.method === 'GET') return json(res, 200, { items: queue.list(sid) });
+      if (req.method === 'GET') return json(res, 200, { items: queue.shown(sid) });
       if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
       const b = await readBody(req);
       try {
@@ -1275,14 +1278,14 @@ function createRouter(ctx) {
         if (seg[4] === 'edit') {
           if (typeof b.text !== 'string' || !b.text.trim()) return json(res, 400, { error: 'text required' });
           if (!queue.edit(sid, Number(b.id), b.text)) return json(res, 404, { error: 'not queued' });
-          return json(res, 200, { items: queue.list(sid) });
+          return json(res, 200, { items: queue.shown(sid) });
         }
-        if (seg[4] === 'remove') { const item = queue.take(sid, Number(b.id)); return json(res, 200, { items: queue.list(sid), item: item ? queue.view(item) : null }); }
+        if (seg[4] === 'remove') { const item = queue.take(sid, Number(b.id)); return json(res, 200, { items: queue.shown(sid), item: item ? queue.view(item) : null }); }
         // Take back a message that is on its way into the running reply ({ text }): out of the turn
         // when the agent has not taken it up yet (item), else item is null.
         if (seg[4] === 'retract') {
           if (typeof b.text !== 'string' || !b.text) return json(res, 400, { error: 'text required' });
-          return json(res, 200, { items: queue.list(sid), item: await retractPushed(sid, b.text) });
+          return json(res, 200, { items: queue.shown(sid), item: await retractPushed(sid, b.text) });
         }
         if (seg[4] === 'now') {
           // mode 'now' (Send now: interrupts what the agent is writing), 'faster' (Send faster: at
@@ -1294,26 +1297,26 @@ function createRouter(ctx) {
           // Stop and send without an id: for the messages on their way into the reply. They go
           // back to the front of the queue as the turn ends, and the queue sends them.
           if (mode === 'stop' && b.id == null) {
-            if (!cur0) return json(res, 200, { items: queue.list(sid), started: activeBySession.has(sid) ? null : await queue.drain(sid) });
+            if (!cur0) return json(res, 200, { items: queue.shown(sid), started: activeBySession.has(sid) ? null : await queue.drain(sid) });
             runs.stop(cur0); runs.resumeAfterStop(cur0);
-            return json(res, 200, { items: queue.list(sid), stopping: cur0 });
+            return json(res, 200, { items: queue.shown(sid), stopping: cur0 });
           }
           if (mode !== 'stop' && cur0 && runs.canPush(cur0)) {
             const item = queue.take(sid, Number(b.id));
             if (!item) return json(res, 404, { error: 'not queued' });
-            if (runs.push(cur0, item.body.text, mode === 'now')) { notePushed(cur0, item.body); return json(res, 200, { items: queue.list(sid), pushed: true }); }
+            if (runs.push(cur0, item.body.text, mode === 'now')) { notePushed(cur0, item.body); return json(res, 200, { items: queue.shown(sid), pushed: true }); }
             queue.add(sid, item.body); // the reply ended meanwhile: back in the queue, which sends it
-            return json(res, 200, { items: queue.list(sid), pushed: false });
+            return json(res, 200, { items: queue.shown(sid), pushed: false });
           }
           // A reply that cannot take messages while it runs (another provider, a slash command, an
           // input pipe lost) keeps the message queued, for Send now as for Send faster: it goes out
           // when the reply ends. Stopping here would end its background agents and commands.
-          if (cur0 && mode !== 'stop') return json(res, 200, { items: queue.list(sid), pushed: false, kept: true });
+          if (cur0 && mode !== 'stop') return json(res, 200, { items: queue.shown(sid), pushed: false, kept: true });
           if (!queue.front(sid, Number(b.id))) return json(res, 404, { error: 'not queued' });
           const cur = runs.forSession(sid);
-          if (cur) { runs.stop(cur); runs.resumeAfterStop(cur); return json(res, 200, { items: queue.list(sid), stopping: cur }); }
+          if (cur) { runs.stop(cur); runs.resumeAfterStop(cur); return json(res, 200, { items: queue.shown(sid), stopping: cur }); }
           if (activeBySession.has(sid)) return json(res, 409, { error: 'session is open in a terminal' });
-          return json(res, 200, { started: await queue.drain(sid), items: queue.list(sid) });
+          return json(res, 200, { started: await queue.drain(sid), items: queue.shown(sid) });
         }
       } catch (e) { return json(res, e.status || 400, { error: e.message }); }
       return json(res, 404, { error: 'not found' });

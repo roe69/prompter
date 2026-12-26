@@ -4,6 +4,11 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- A message sent right after a reply ends or is stopped stays on screen until its turn starts. It could disappear for a few seconds.
+- A message sent right after Stop goes out when the stopped reply has ended, instead of waiting in the queue.
+
 ## [0.1.67]
 
 ### Changed

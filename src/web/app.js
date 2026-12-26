@@ -3394,7 +3394,7 @@ function renderTasks() {
     const who = agentWho(t), wel = el.querySelector('.wwho');
     const whoHtml = who ? `<span>${esc(who.own)}</span>${who.runs.map(r => `<span class="x">${GL.right} ${esc(r)}</span>`).join('')}` : '';
     if (wel.dataset.sig !== whoHtml) { wel.dataset.sig = whoHtml; wel.innerHTML = whoHtml; wel.hidden = !who; wel.title = who ? who.title : ''; }
-    const queued = [...S.pushing.map((p, i) => ({ id: 'p' + i, text: p.text, pushing: p.now ? 'now' : 'faster' })), ...S.queueItems].filter(q => agentMsg(q.text)?.id === id);
+    const queued = [...S.pushing.map((p, i) => ({ id: 'p' + i, text: p.text, pushing: p.now ? 'now' : 'faster' })), ...S.queueItems.map(q => ({ ...q, early: q.starting })), ...heldRows()].filter(q => agentMsg(q.text)?.id === id);
     // The counts (each part after the first leads with the dot), and under them when it was last heard from.
     const live = !t.done && s.key !== 'limit';
     const nums = [['.wq', queued.length ? `${queued.length} queued` : ''], ['.wc', t.tools ? `${t.tools} tool use${t.tools === 1 ? '' : 's'}` : ''], ['.wk', t.tokens ? `${fmtK(t.tokens)} tokens` : ''], ['.we', span((t.done ? t.endAt || now : now) - t.at)]];
@@ -3407,7 +3407,7 @@ function renderTasks() {
     // Its queued messages, in the open row (drawn again only when they change).
     const qbox = el.querySelector('.aqueue');
     if (qbox) {
-      const sig = queued.map(q => q.id + (q.pushing || '')).join(',') + (S.runId ? 'r' : '');
+      const sig = queued.map(q => q.id + (q.pushing || (q.starting ? 's' : ''))).join(',') + (S.runId ? 'r' : '');
       if (qbox.dataset.sig !== sig) { qbox.dataset.sig = sig; qbox.innerHTML = queued.map(q => queueItemHtml(q, esc(agentMsg(q.text).text))).join(''); }
     }
   }
@@ -3470,7 +3470,7 @@ function queueItemHtml(q, body, extra = '') {
   // does, the message can still be taken back to edit or removed (unpush), or the reply stopped for it.
   if (q.pushing) return `<div class="qitem pushing" data-p="${esc(q.id)}"><div class="qbubble">${body}${extra}</div><div class="qacts"><span class="qn" title="A tool call in progress ends first">${q.pushing === 'now' ? 'Sending now' : 'Sending at the next step'}</span><button class="qb qnow" data-qa="stop" title="${esc(SEND_TIPS.stop)}">Stop and send</button><button class="qb" data-qa="edit" title="Take back to edit">${icon('edit')}</button><button class="qb" data-qa="del" title="Cancel sending">${icon('x')}</button></div></div>`;
   const acts = q.early ? '' : `<button class="qb qnow" data-qa="now" title="${esc(SEND_TIPS.now)}">Send now</button><button class="qb qnow" data-qa="faster" title="${esc(SEND_TIPS.faster)}">Send faster</button><button class="qb" data-qa="edit" title="Take back to edit">${icon('edit')}</button><button class="qb" data-qa="del" title="Remove from queue">${icon('x')}</button>`;
-  return `<div class="qitem" data-q="${q.id}"><div class="qbubble" title="Queued: sends when the agent's reply ends, also while its background agents still run">${body}${extra}</div><div class="qacts"><span class="qn">Queued</span>${acts}</div></div>`;
+  return `<div class="qitem" data-q="${q.id}"><div class="qbubble" title="Queued: sends when the agent's reply ends, also while its background agents still run">${body}${extra}</div><div class="qacts"><span class="qn">${q.starting ? 'Sending' : 'Queued'}</span>${acts}</div></div>`;
 }
 document.addEventListener('click', e => {
   const show = e.target.closest?.('#agentRow [data-ashow]');
@@ -5317,6 +5317,7 @@ function attachRun(runId, fromHistory) {
         // its background agents): it is out of the queue then, so its Queued row goes too.
         S.pushing.push({ text: ev.text, now: ev.now });
         if (S.replaying) return;
+        landed(ev.text);
         const qi = S.queueItems.findIndex(q => q.text === ev.text);
         if (qi >= 0) S.queueItems.splice(qi, 1);
         renderQueue(); loadQueue(); return; }
@@ -5377,7 +5378,10 @@ function attachRun(runId, fromHistory) {
       case 'error': if (S.stopIntent) return; thread().insertAdjacentHTML('beforeend', errBoxHtml(ev.text)); scrollDown(); checkModelError(ev.text); return;
       case 'end':
         replayShade(false); es.close(); S.es = null; S.runId = null; S.replaying = false; S.live = null; S.settling = false;
-        S.stopIntent = null; S.waiting = null; S.afterResult = false; clearTimeout(S.waitTimer); S.bg = new Map(); S.sleeps = new Map(); S.turnRuns = new Map(); S.tasks.clear(); renderTasks(); S.pushing = []; renderQueue();
+        S.stopIntent = null; S.waiting = null; S.afterResult = false; clearTimeout(S.waitTimer); S.bg = new Map(); S.sleeps = new Map(); S.turnRuns = new Map(); S.tasks.clear(); renderTasks();
+        // Not taken up: back in the queue, or the next turn. Shown until that is here.
+        for (const p of S.pushing) hold(p.text, ev.sessionId || S.current, true);
+        S.pushing = []; renderQueue();
         $$('#thread .pending').forEach(p => p.remove()); $$('#thread .caret').forEach(c => c.classList.remove('caret'));
         setBusy(false); closeAssistant();
         if (ev.sessionId) { if (S.current !== ev.sessionId) browserScope(ev.sessionId, S.current || ''); S.current = ev.sessionId; }
@@ -5502,9 +5506,10 @@ async function send(mode = null) {
   if (!S.current && !CFG.newCwd) { toggleMenu('folderMenu', true); return; }
   // The reply has ended and its turn is about to (settle): sent as usual once it has, below.
   // Not a turn kept open for its scheduled jobs: it does not end, the message goes into it (queue).
-  const ending = S.runId && S.settling && !S.queueItems.length && !mode && !S.wakes.some(w => w.kind === 'schedule') ? endSettling() : null;
+  const ending = S.runId && S.settling && !S.queueItems.length && !turnStarting() && !mode && !S.wakes.some(w => w.kind === 'schedule') ? endSettling() : null;
   // While a reply is running, the message waits in the queue and goes out when the turn ends.
-  if (S.runId && !ending) {
+  // So does one sent while the message before it is still starting its turn.
+  if ((S.runId || turnStarting()) && !ending) {
     remember(text); S.hist = null; S.cleared = null; S.lastTyped = { text: '', att: [] };
     $('#input').value = ''; clearAttachments(); autosize(); validateSend(); dropDraft();
     enqueue(text, typeof mode === 'string' ? mode : null);
@@ -5550,6 +5555,7 @@ async function dispatch(text, { early = null, sid = S.current } = {}) {
   // queued the message for it. Follow that reply; the message shows in the queue, or as a new
   // turn when it went out at once.
   if (!data.args && S.current && body.sessionId === S.current && (data.running || data.started)) {
+    if (!data.started) { hold(text, sid, true); renderQueue(); }
     early?.remove();
     CFG.sentModel = pickedModelId(); saveCfg();
     if (data.started) followRun(data.started);
@@ -5574,21 +5580,40 @@ async function dispatch(text, { early = null, sid = S.current } = {}) {
 // open. A message typed before a new session has its id waits here until the id arrives.
 // S.pushing: messages sent into the running reply that the agent has not taken up yet.
 S.queueItems = []; S.earlyQueue = []; S.pushing = [];
+// S.outgoing: messages that left the box (or a turn that ended without taking them up) and are not
+// in the queue, a reply or the chat yet: the back end answers only once a turn has started, seconds
+// when repositories sync. Shown as rows meanwhile. known: the queue's ids before it, so its own row
+// is told from another message with the same text; load: only until the queue is loaded again.
+S.outgoing = [];
+function hold(text, sid, load = false) {
+  const o = { sid, text: String(text).trim(), known: new Set(S.queueItems.map(q => q.id)), load };
+  S.outgoing.push(o);
+  return o;
+}
+const release = o => { S.outgoing = S.outgoing.filter(x => x !== o); };
+const landed = text => { const o = S.outgoing.find(x => x.sid === S.current && x.text === String(text).trim()); if (o) release(o); };
+const inQueue = o => S.queueItems.some(q => q.text === o.text && !o.known.has(q.id));
+const heldRows = () => S.outgoing.filter(o => o.sid === S.current && !inQueue(o)).map((o, i) => ({ id: 'o' + i, text: o.text, early: true, starting: !S.runId }));
+// A message of this chat is about to start a turn: the next one goes behind it.
+const turnStarting = () => S.outgoing.some(o => o.sid === S.current && !o.load) || S.queueItems.some(q => q.starting);
 async function enqueue(text, mode = null) {
   const body = { text, ...settingsBody(), cwd: S.cwd };
   if (!S.current) { S.earlyQueue.push(body); renderQueue(); return; }
-  const sid = S.current;
+  const sid = S.current, held = hold(text, sid);
+  renderQueue();
   try {
     let r = await postJSON(`/api/queue/${sid}`, body);
     if (S.current === sid) { CFG.sentModel = pickedModelId(); saveCfg(); }
-    if (S.current !== sid) return;
+    if (S.current !== sid) { release(held); return; }
     S.queueItems = r.items;
-    if (r.started) { followRun(r.started); return; }
+    if (r.started) { release(held); followRun(r.started); return; }
+    // Not in the queue: it went into the reply, whose 'pushing' event can be a moment behind.
+    if (inQueue(held)) release(held); else setTimeout(() => { release(held); renderQueue(); }, 1000);
     renderQueue();
     // Send now / Send faster: queued first, then sent ahead (sendQueued). Not when the back end
     // already sent it into a reply that only waits for background work (no r.queued).
     if (mode && r.queued) await sendQueued(r.queued, mode);
-  } catch (e) { toast(e.message); $('#input').value ||= text; autosize(); validateSend(); }
+  } catch (e) { release(held); renderQueue(); toast(e.message); $('#input').value ||= text; autosize(); validateSend(); }
 }
 // Send a queued message ahead of the queue: 'now', 'faster' or 'stop' (SEND_TIPS). The back
 // end sends it into the running reply when that reply can take it; else it stays queued (only
@@ -5614,7 +5639,7 @@ async function sendQueued(id, mode) {
 function sendNow(mode = 'now') {
   if (window.Dictation?.busy()) return;
   if (!$('#input').value.trim() && !ATT.list.length) {
-    const q = (S.queueItems || [])[0];
+    const q = S.queueItems.find(x => !x.starting);
     if (q && S.current) sendQueued(q.id, mode);
     return;
   }
@@ -5778,13 +5803,16 @@ window.onWakeEvent = m => {
   if (m.delivered) { if (m.started && !S.runId) followRun(m.started); else loadQueue(); }
 };
 async function loadQueue() {
-  const sid = S.current;
+  const sid = S.current, old = S.outgoing.filter(o => o.load);
   loadWakes();
   if (!sid) { S.queueItems = []; renderQueue(); return; }
-  try { const r = await getJSON(`/api/queue/${sid}`); if (S.current === sid) { S.queueItems = r.items; renderQueue(); } } catch {}
+  try { const r = await getJSON(`/api/queue/${sid}`); if (S.current === sid) S.queueItems = r.items; } catch {}
+  old.forEach(release);
+  if (S.current === sid) renderQueue();
 }
 // A turn the back end started for this session (queued message): show it and stream it.
 function followRun(started) {
+  landed(started.text); S.queueItems = S.queueItems.filter(q => q.id !== started.id && !q.starting);
   closeAssistant(); thread().appendChild(userBubble((started.sync || '') + started.text)); scrollDown(true);
   attachRun(started.runId, false);
   loadQueue();
@@ -5802,7 +5830,7 @@ function setPlaceholder() {
 function renderQueue() {
   const row = $('#queueRow');
   setPlaceholder();
-  const mine = [...S.pushing.map((p, i) => ({ id: 'p' + i, text: p.text, pushing: p.now ? 'now' : 'faster' })), ...S.queueItems.map(q => ({ id: q.id, text: q.text })), ...S.earlyQueue.map((b, i) => ({ id: 'e' + i, text: b.text, early: true }))];
+  const mine = [...S.pushing.map((p, i) => ({ id: 'p' + i, text: p.text, pushing: p.now ? 'now' : 'faster' })), ...S.queueItems.map(q => ({ id: q.id, text: q.text, early: q.starting, starting: q.starting })), ...heldRows(), ...S.earlyQueue.map((b, i) => ({ id: 'e' + i, text: b.text, early: true }))];
   // A message for an agent shows in that agent's row while the agent has one; here it says who it is for.
   row.innerHTML = mine.map(q => {
     const am = agentMsg(q.text);
@@ -5812,6 +5840,9 @@ function renderQueue() {
     return queueItemHtml(q, esc(body.trim()), files.length ? `<div class="qf">${files.map(f => `<span>${icon(attIcon(f.kind))}${esc(f.label)}</span>`).join('')}</div>` : '');
   }).join('');
   row.classList.toggle('on', !!row.firstElementChild);
+  // Its turn normally replaces the row; one the back end refused is gone from the queue only.
+  clearTimeout(S.startingTimer);
+  if (S.queueItems.some(q => q.starting)) S.startingTimer = setTimeout(loadQueue, 3000);
   if (S.tasks.size) renderTasks();
 }
 $('#queueRow').addEventListener('click', e => queueAct(e));
@@ -6032,7 +6063,7 @@ function queueKey(e) {
     if (inp.value) return false;
     // A message waits in the queue: Up takes the newest back to edit, like its Edit button. One
     // for an agent stays in that agent's row.
-    const q = items.filter(x => !agentMsg(x.text)).pop();
+    const q = items.filter(x => !x.starting && !agentMsg(x.text)).pop();
     if (q) { e.preventDefault(); unqueue(q.id); return true; }
     // None queued, but one is on its way into the reply: taken back the same way, if not yet read.
     const p = S.pushing.filter(x => !agentMsg(x.text)).pop();

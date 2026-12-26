@@ -756,6 +756,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   /** The running turn of a session, if any: its run id. */
   function forSession(sessionId) { const id = activeBySession.get(sessionId); return id && runs.has(id) && !runs.get(id).done ? id : null; }
   /** Let the next end continue the queue even though this turn is being stopped ("Send now"). */
+  function stopping(runId) { const run = runs.get(runId); return !!(run && !run.done && run.stopped); }
   function resumeAfterStop(runId) { const run = runs.get(runId); if (run) { run.stopped = false; saveMeta(run); } }
 
   /** The session a run belongs to, once known. */
@@ -763,7 +764,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   return { sessionOf, start, attach, stop, stopAll, canPush, push, retract, onLateRetract: fn => { lateHook = fn; }, unsent, waiting, endSuggestWait, suggestDue, onIdle: fn => { idleHook = fn; }, onReply: fn => { replyHook = fn; }, onSuggestWait: fn => { suggestHook = fn; }, onSchedule: fn => { scheduleHook = fn; }, schedules, onlyScheduled, cancelSchedule,
     /** The turns running now: [{ runId, pid, sessionId }]. */
     busyProvider: id => [...runs.values()].some(r => !r.done && r.provider === id),
-    active: () => [...runs.values()].filter(r => !r.done && r.pid).map(r => ({ runId: r.id, pid: r.pid, sessionId: r.sessionId || null })), detachAll, recover, forSession, resumeAfterStop, wait, ask, answer, hold, setMode, asking, asks, startedAt, onEnd: fn => { endHook = fn; },
+    active: () => [...runs.values()].filter(r => !r.done && r.pid).map(r => ({ runId: r.id, pid: r.pid, sessionId: r.sessionId || null })), detachAll, recover, forSession, stopping, resumeAfterStop, wait, ask, answer, hold, setMode, asking, asks, startedAt, onEnd: fn => { endHook = fn; },
     /** What a provider's CLI last listed as its chat-turn commands: { names, commands }. */
     commands: providerId => lastCommands.get(providerId) || { names: [], commands: [] } };
 }

@@ -51,6 +51,7 @@ function createQueue({ startTurn, file = null }) {
   // firing together would each start one. A refused message is dropped and the next one goes:
   // stopping there left the messages behind it in an idle session, with nothing to send them.
   const draining = new Set();
+  const starting = new Map(); // sessionId -> the item whose turn is being started
   async function drain(sid) {
     if (draining.has(sid)) return null;
     draining.add(sid);
@@ -59,6 +60,7 @@ function createQueue({ startTurn, file = null }) {
         const item = get(sid)[0];
         if (!item) return null;
         take(sid, item.id);
+        starting.set(sid, item);
         try {
           const r = await startTurn({ ...item.body, sessionId: sid });
           return { runId: r.runId, text: item.body.text, id: item.id, ...(r.sync ? { sync: r.sync } : {}) };
@@ -67,15 +69,17 @@ function createQueue({ startTurn, file = null }) {
           if (e.status === 409) { set(sid, [item, ...get(sid)]); return null; }
         }
       }
-    } finally { draining.delete(sid); }
+    } finally { draining.delete(sid); starting.delete(sid); }
   }
+  /** What a window shows: the message whose turn is being started (it left the queue, its turn is not there yet), then the queue. */
+  function shown(sid) { const s = starting.get(sid), rest = get(sid).filter(q => q !== s).map(view); return s ? [{ ...view(s), starting: true }, ...rest] : rest; }
   /** Startup: send the next message of every session that has nothing running. */
   function resumeIdle(isIdle) { for (const sid of [...queues.keys()]) if (isIdle(sid)) drain(sid); }
   /** Sessions with a message waiting and no turn being started for it. */
   const waitingSessions = () => [...queues.keys()].filter(sid => !draining.has(sid));
   /** Replace one queued message's text (edited in place). */
   function edit(sid, id, text) { const q = get(sid).find(x => x.id === id); if (!q) return false; q.body = clean({ ...q.body, text }); save(); return true; }
-  return { add, take, front, drain, view, resumeIdle, waitingSessions, edit, list: sid => get(sid).map(view) };
+  return { add, take, front, drain, view, resumeIdle, waitingSessions, edit, shown, list: sid => get(sid).map(view) };
 }
 
 module.exports = { createQueue };

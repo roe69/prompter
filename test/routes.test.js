@@ -120,7 +120,7 @@ test('queued messages go into a reply that only waits for background work, and o
   const runs = {
     forSession: () => 'run1', canPush: () => run.live, waiting: () => run.live && run.waiting && !run.pending.length,
     push(id, text, now) { if (!run.live) return false; run.pending.push(text); log.push(`push:${text}${now ? ':now' : ''}`); return true; },
-    stop: id => log.push('stop'), resumeAfterStop: id => log.push('resume'), onIdle: fn => { idle = fn; },
+    stop: id => log.push('stop'), stopping: () => !!run.stopping, resumeAfterStop: id => log.push('resume'), onIdle: fn => { idle = fn; },
   };
   const route = createRouter({
     providers: { default: () => provider, list: [provider] },
@@ -179,6 +179,12 @@ test('queued messages go into a reply that only waits for background work, and o
   // Only Stop and send stops it to send.
   r = await post(`/api/queue/${sid}/now`, { id, mode: 'stop' });
   assert.deepStrictEqual([r.stopping, texts(r), log], ['run1', ['six'], ['stop', 'resume']]);
+
+  // Sent while a stopped turn is still ending: first in the queue, which goes on at the turn's
+  // end. Never pushed into the turn that is going away.
+  Object.assign(run, { stopping: true, live: true, waiting: true }); log.length = 0;
+  r = await post(`/api/queue/${sid}`, { text: 'seven' });
+  assert.deepStrictEqual([texts(r), log], [['seven', 'six'], ['resume']]);
 });
 
 test('keep-awake counts the chats still to compact, also those saved before a restart', () => {

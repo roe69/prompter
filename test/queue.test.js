@@ -389,3 +389,22 @@ test('live input: a slash command sent in counts as taken up when the CLI starts
   assert.strictEqual(seen[seen.length - 1].type, 'end');
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
+
+test('a message whose turn is being started is still shown, but no longer queued', async () => {
+  let go;
+  const q = createQueue({ startTurn: () => new Promise(r => { go = () => r({ runId: 'r' }); }) });
+  const a = q.add('s', { text: 'one' }), b = q.add('s', { text: 'two' });
+  const d = q.drain('s');
+  assert.deepStrictEqual(q.shown('s').map(x => [x.id, !!x.starting]), [[a.id, true], [b.id, false]]);
+  assert.deepStrictEqual(q.list('s').map(x => x.id), [b.id]);
+  assert.strictEqual(q.take('s', a.id), null);
+  go(); await d;
+  assert.deepStrictEqual(q.shown('s').map(x => x.id), [b.id]);
+});
+
+test('a message refused as busy is shown once, back in the queue', async () => {
+  const q = createQueue({ startTurn: async () => { throw Object.assign(new Error('busy'), { status: 409 }); } });
+  const a = q.add('s', { text: 'one' });
+  await q.drain('s');
+  assert.deepStrictEqual(q.shown('s').map(x => [x.id, !!x.starting]), [[a.id, false]]);
+});
