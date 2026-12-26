@@ -8,6 +8,12 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 - A command an agent leaves running (a dev server, a build) shows as "Running" with a green mark, above the message box, in the status line and in the sidebar. "Waiting" is for timers and commands that only wait.
 - What an agent runs or waits for is a small pill above the message box instead of a full row. A click shows the command, its live output, and buttons to stop it or show its terminal. A click on "Running in the background" goes to that step.
+- Chats an agent started show as pills in the chat that started them while they work, with their last steps. What they ask permission for can be answered there.
+
+### Fixed
+
+- Subchats no longer send a notification for each permission prompt or mark themselves unread. The chat that started them says once that an answer is needed, and only when it is not on screen.
+- A chat started by a subchat's agent is listed in the sidebar with the other subchats instead of being left out.
 
 ## [0.1.66]
 

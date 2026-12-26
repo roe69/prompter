@@ -40,6 +40,7 @@ One CLI process per turn, detached, its output tailed from files; the window rep
 - The status line under a reply: `renderWork` (label from `setWork`/`workLabel`, timer, tokens). A command that
   sleeps first counts down there: `noteSleep`/`sleepLeft` (`S.sleeps`), parsed by `PWait.sleepSeconds` in
   `src/web/helpers.js` (tested in `test/helpers.test.js`); `waitingText` does the same for a background sleep.
+- Subchats (`s.parent`; `chatsAbove`, `isSub`, `subsOf` in `app.js`): running ones are pills beside the wake-ups (`activeSubs`), their permission prompts are answered there (`GET /api/run/<id>/permission`, `runs.asks`). They are never unread by themselves; the one toast for a waiting prompt is in `mcpEvent` (`panes.js`). Trap: the CLI gives an unanswered prompt up after 30 minutes and the call fails.
 - Wake-ups above the composer: pills in `#wakeStrip`, details in `#wakePop` (`renderWakes`, `renderWakePop`; `S.wakeOpen`), live output from `GET /api/wakes/<id>/output`. Trap: `setWakeHtml` replaces the markup only when it changed; put ticking text in by `textContent`.
 - "Running" (green `.rundot`) or "Waiting": `PWait.onlyWaits(command)` in `helpers.js` decides, for wake-up rows and the sidebar chip (`wakeRuns`) and the background status line (`bgRuns`) in `app.js`.
 - `PWait.workStatus` shows "Waiting for output" after 5 s without live text. Only text deltas refresh `S.live.lastTextAt`. The elapsed timer covers the whole turn.

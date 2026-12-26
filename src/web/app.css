@@ -1111,6 +1111,14 @@ body.collapsed #thread { padding-top: 52px; }
 .wpill .wic, .wpill .spin, #wakePop .wic, #wakePop .spin { width: 12px; height: 12px; flex: none; color: var(--accentText); }
 .wpill b { font-weight: 600; }
 .wpill.running b { color: var(--ok); }
+#wakeRow .udot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.wpill.asking { border-color: var(--accent); color: var(--text); }
+.wpill.asking b { color: var(--accentText); }
+#wakePop .wpask { margin-top: 10px; }
+#wakePop .wpask > b { font-weight: 600; color: var(--text); }
+#wakePop .wparg { font: 11.5px var(--mono); overflow-wrap: anywhere; }
+#wakePop .wpbody { max-height: min(240px, 30vh); overflow: auto; }
+#wakePop .permacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .wpill .wl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wpill .wtime { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Its details, over the chat: opening them moves nothing. */

@@ -1160,7 +1160,7 @@ function createRouter(ctx) {
       // Favourites stay until you remove them (they used to expire as "pins").
       const quiet = store.state.quiet || {}, pins = new Set(store.state.pins), tops = new Set(store.state.tops), arch = new Set(store.state.archived);
       for (const s of list) { s.running = activeBySession.get(s.id) || null; s.asking = !!(s.running && runs.asking && runs.asking(s.running)); s.queued = queue.list(s.id).length; s.waiting = wakes.count(s.id); if (s.waiting) s.wake = wakes.next(s.id); if (s.running) { const js = schedList(s.id); if (js.length) { s.waiting += js.length; s.scheduled = js.length; if (!s.wake) { const j = js.filter(x => x.due).sort((a, b) => a.due - b.due)[0] || js[0]; s.wake = { kind: 'schedule', reason: j.reason, due: j.due, human: j.human }; } if (onlySched(s.id)) s.idleSched = true; } } s.pinned = pins.has(s.id); if (s.pinned) s.pinnedAt = store.state.pinnedAt[s.id] || null; s.top = tops.has(s.id); if (s.top) s.topAt = store.state.topAt[s.id] || null; s.archived = arch.has(s.id); const qt = quiet[s.id], qs = s.running && quietStart.get(s.running); if (qs && qs.from) s.quiet = { from: qs.from, apiAt: qs.apiAt, running: true }; else if (Array.isArray(qt) && s.mtime <= qt[1] + 3000) s.quiet = { from: qt[0], to: qt[1], ...(qt.length > 2 ? { apiAt: qt[2] } : {}) }; }
-      for (const s of list) { const par = parentOfSession(s.id, s.running); if (par) s.parent = par; s.external = !s.running && !!shellAgents.running(s.id); }
+      for (const s of list) { const par = parentOfSession(s.id, s.running); if (par) { s.parent = par; if (s.running && runs.startedAt) s.startedAt = runs.startedAt(s.running); } s.external = !s.running && !!shellAgents.running(s.id); }
       return json(res, 200, list);
     }
     // Stop the agent a shell command started in this chat (./shellAgents.js). It is not a turn of
@@ -1341,6 +1341,7 @@ function createRouter(ctx) {
       noteMode(seg[3], b.mode);
       return json(res, 200, { ok: true });
     }
+    if (req.method === 'GET' && seg[1] === 'api' && seg[2] === 'run' && seg[3] && seg[4] === 'permission' && !seg[5]) return json(res, 200, { asks: runs.asks(seg[3]) });
     // The user's answer to a permission prompt of a running turn (the card in the chat). Only a
     // prompt that is still waiting in that run can be answered; the rule "Always allow" adds is
     // the one the server offered with the prompt, never one from the request.

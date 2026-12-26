@@ -486,6 +486,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
       }
       const auto = run.permissionMode === 'bypassPermissions' && kind !== 'question';
       if (auto && autoAllowMs > 0) a.timer = setTimeout(() => settle(run, id, { allow: true, auto: true }), autoAllowMs);
+      a.ev = { id, tool, input, rule, kind };
       broadcast(run, { type: 'permission', id, tool, input, rule, ...(kind ? { kind } : {}), ...(scope ? { scope } : {}), ...(toolUseId ? { toolUseId } : {}), ...(auto && autoAllowMs > 0 ? { autoAt: Date.now() + autoAllowMs } : {}) });
       if (auto && !(autoAllowMs > 0)) { settle(run, id, { allow: true, auto: true }); return; }
       if (signal) {
@@ -541,6 +542,9 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   }
   /** How many prompts of a run wait for an answer. */
   function asking(runId) { const run = runs.get(runId); return run && run.asks ? run.asks.size : 0; }
+  /** Those prompts themselves, for a window that does not follow the run (a subchat's, shown in its parent chat). */
+  function asks(runId) { const run = runs.get(runId); return run && run.asks ? [...run.asks.values()].map(a => a.ev).filter(Boolean) : []; }
+  function startedAt(runId) { const run = runs.get(runId); return (run && run.startedAt) || null; }
 
   async function finish(run, code) {
     if (run.finishing) return;
@@ -759,7 +763,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   return { sessionOf, start, attach, stop, stopAll, canPush, push, retract, onLateRetract: fn => { lateHook = fn; }, unsent, waiting, endSuggestWait, suggestDue, onIdle: fn => { idleHook = fn; }, onReply: fn => { replyHook = fn; }, onSuggestWait: fn => { suggestHook = fn; }, onSchedule: fn => { scheduleHook = fn; }, schedules, onlyScheduled, cancelSchedule,
     /** The turns running now: [{ runId, pid, sessionId }]. */
     busyProvider: id => [...runs.values()].some(r => !r.done && r.provider === id),
-    active: () => [...runs.values()].filter(r => !r.done && r.pid).map(r => ({ runId: r.id, pid: r.pid, sessionId: r.sessionId || null })), detachAll, recover, forSession, resumeAfterStop, wait, ask, answer, hold, setMode, asking, onEnd: fn => { endHook = fn; },
+    active: () => [...runs.values()].filter(r => !r.done && r.pid).map(r => ({ runId: r.id, pid: r.pid, sessionId: r.sessionId || null })), detachAll, recover, forSession, resumeAfterStop, wait, ask, answer, hold, setMode, asking, asks, startedAt, onEnd: fn => { endHook = fn; },
     /** What a provider's CLI last listed as its chat-turn commands: { names, commands }. */
     commands: providerId => lastCommands.get(providerId) || { names: [], commands: [] } };
 }

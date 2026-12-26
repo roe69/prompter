@@ -290,7 +290,8 @@
   // Events from Prompter's built-in MCP server (docs/MCP.md): a shell the agent opened or ran a
   // command in comes to the front, and its notifications show as a toast (plus a system
   // notification when this window isn't focused).
-  function mcpEvent(m) {
+  const askedFor = new Map(); // chat -> when a toast last said that a subchat of it waits
+  async function mcpEvent(m) {
     if (m.type === 'terminal' && typeof m.termId === 'string') {
       let t = D.tabs.find(x => x.termId === m.termId);
       if (!t) t = makeTab(m.termId, { cwd: m.cwd, shell: m.shell, scope: m.scope || null, command: m.kind === 'command' ? String(m.command || '') : null });
@@ -304,10 +305,24 @@
       // A chat turn asks permission for a tool call, or got its answer (the card is in that
       // session's chat): the sidebar marks the session, and unless the card is in view right now
       // a toast says so, plus a system notification when this window isn't focused.
-      if (typeof loadSessions === 'function') loadSessions();
+      const listed = typeof loadSessions === 'function' ? loadSessions() : null;
       const away = document.hidden || !document.hasFocus();
       if (!m.pending || ((S.runId === m.runId || (window.Split && Split.session() === m.sessionId)) && !away)) return;
+      await listed;
       const s = (S.sessions || []).find(x => x.id === m.sessionId || x.running === m.runId);
+      // A subchat's prompt belongs to the chat that started it, which shows it above the message box:
+      // said once in a while for that chat, and not when it is the one on screen.
+      const above = chatsAbove(s);
+      if (above.length) {
+        const top = above.at(-1);
+        if (!away && above.some(p => p.id === S.current || (window.Split && Split.session() === p.id))) return;
+        if (Date.now() - (askedFor.get(top.id) || 0) < 5 * 60000) return;
+        askedFor.set(top.id, Date.now());
+        const text = `${top.title}: an agent it started needs your answer`;
+        toast(text, { ms: 6000 });
+        if (away) { try { if (Notification.permission === 'granted') new Notification('Prompter', { body: text, icon: '/icon.svg' }); } catch {} }
+        return;
+      }
       const text = m.kind === 'question' ? `${s ? s.title : 'A session'} has a question for you` : `${s ? s.title : 'A session'} asks permission: ${String(m.tool || 'a tool').slice(0, 80)}`;
       toast(text, { ms: 6000 });
       if (away) { try { if (Notification.permission === 'granted') new Notification('Prompter', { body: text, icon: '/icon.svg' }); } catch {} }

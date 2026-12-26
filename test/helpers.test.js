@@ -171,6 +171,12 @@ test('workStatus: a progress message does not leave a long-running turn writing'
   assert.strictEqual(H.workStatus('Writing', '', 10, at, later), 'Waiting (10s left)');
 });
 
+test('parentsOf: the chats above a subchat, up to the one the user started', () => {
+  const m = new Map([['a', { id: 'a' }], ['b', { id: 'b', parent: 'a' }], ['c', { id: 'c', parent: 'b' }], ['x', { id: 'x', parent: 'y' }], ['y', { id: 'y', parent: 'x' }]]);
+  const up = id => H.parentsOf(m.get(id), k => m.get(k)).map(p => p.id);
+  assert.deepStrictEqual(up('c'), ['b', 'a']); assert.deepStrictEqual(up('a'), []); assert.deepStrictEqual(up('x'), ['y']);
+  assert.deepStrictEqual(H.parentsOf({ id: 'z', parent: 'gone' }, k => m.get(k)), []); assert.deepStrictEqual(H.parentsOf(undefined, () => null), []);
+});
 test('onlyWaits: a command that waits, against one that does work', () => {
   for (const c of ['sleep 30 && gh run view 1', 'until test -f done; do sleep 5; done', 'gh run watch 123 --exit-status', 'cd x && gh pr checks 4 --watch', 'tail --pid=42 -f /dev/null']) assert.strictEqual(H.onlyWaits(c), true, c);
   for (const c of ['cd /x/app && npm start', 'npm run build', 'for f in *.js; do node $f; done', 'gh run download 123', '', undefined]) assert.strictEqual(H.onlyWaits(c), false, c);

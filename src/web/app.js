@@ -261,7 +261,7 @@ const S = {
 };
 
 // ============================================================ data loading
-async function loadSessions() { if (SPLIT) { try { await parent.loadSessions(); S.sessions = parent.Split.sessions(); } catch {} return; } try { S.sessions = await getJSON('/api/sessions'); } catch { return; } mergePending(); if (!S.renaming && !S.drag && !(window.CM && CM.isOpen())) renderList(); if (!S.current && !$('#setup')?.matches(':hover')) renderSetup(); }
+async function loadSessions() { if (SPLIT) { try { await parent.loadSessions(); S.sessions = parent.Split.sessions(); } catch {} renderWakes(); return; } try { S.sessions = await getJSON('/api/sessions'); } catch { return; } mergePending(); renderWakes(); if (!S.renaming && !S.drag && !(window.CM && CM.isOpen())) renderList(); if (!S.current && !$('#setup')?.matches(':hover')) renderSetup(); }
 async function loadCatalog(refresh) { const id = provId(); try { const c = await getJSON(pq('/api/catalog' + (refresh ? '?refresh' : ''))); if (provId() !== id) return; S.catalog = c; store.set(provCache('catalogCache'), S.catalog); } catch {} syncPills(); renderAccount(); }
 async function loadPrompts() { if (!PROV().capabilities.capturedPrompts) { S.prompts = []; return S.prompts; } if (!S.prompts) { const id = provId(); let p; try { p = await getJSON(pq('/api/prompts')); } catch { p = []; } if (provId() === id) S.prompts = p; } return S.prompts || []; }
 // Prompter's own instruction sets (src/server/instructions): the same list for every provider.
@@ -336,6 +336,8 @@ function pickProvider(id) {
 function isUnread(s) {
   if (s.id === S.current || s.id === splitId()) return false;
   if (CFG.unread.includes(s.id)) return true;
+  // A subchat reports to the chat that started it, not to you: that one is unread when it answers.
+  if (isSub(s)) return false;
   const seen = CFG.lastSeen[s.id];
   // What a compaction wrote is not a new message (s.quiet, from the session list).
   return !!seen && (s.quiet ? s.quiet.from : s.mtime) > seen + 3000;
@@ -348,11 +350,13 @@ function markSeen(id) {
   saveCfg();
 }
 // Chats an agent of this chat started (agent_run) are its subchats: rows under it, not in a group of their own.
-const isSub = s => !!s.parent && S.sessions.some(x => x.id === s.parent);
+// One started by a subchat's agent is listed with the others, under the chat you started.
+const chatsAbove = s => (s && s.parent ? parentsOf(s, id => S.sessions.find(x => x.id === id)) : []);
+const isSub = s => chatsAbove(s).length > 0;
 // They fold under it, and stay folded until the count on the chat's row is clicked (CFG.subShown
 // keeps the choice) or one of them is the chat on screen. The count shows when one runs, is
 // unread or waits for an answer.
-const subsOf = s => S.sessions.filter(x => x.parent === s.id).sort((a, b) => (b.mtime || 0) - (a.mtime || 0)); // newest first
+const subsOf = s => S.sessions.filter(x => chatsAbove(x).at(-1)?.id === s.id).sort((a, b) => (b.mtime || 0) - (a.mtime || 0)); // newest first
 function subsOpen(s, kids) {
   const pick = (CFG.subShown || {})[s.id];
   if (kids.some(c => c.id === focusedId())) return true;
@@ -5384,7 +5388,7 @@ function attachRun(runId, fromHistory) {
         else loadQueue();
         // No suggested next message from the provider: the on-device model's, when it is on (ondevice.js).
         if (!ev.next && !ev.interrupted && ev.code === 0 && ev.sessionId && window.OnDeviceUI) OnDeviceUI.afterReply(ev.sessionId);
-        if (document.hidden) { try { if (Notification.permission === 'granted') new Notification('Prompter', { body: 'Reply finished: ' + (S.meta?.title || 'session'), icon: '/icon.svg' }); } catch {} }
+        if (document.hidden && !isSub(S.sessions.find(x => x.id === S.current) || {})) { try { if (Notification.permission === 'granted') new Notification('Prompter', { body: 'Reply finished: ' + (S.meta?.title || 'session'), icon: '/icon.svg' }); } catch {} }
         return;
     }
   };
@@ -5637,13 +5641,41 @@ const clockTime = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', m
 // The markup is replaced only when it changed (a click must not lose its button), the times in place.
 const sameHtml = h => h.replace(/animation-delay:[^";]*/g, '');
 function setWakeHtml(el, html) { const k = sameHtml(html); if (el._k !== k) { el._k = k; el.innerHTML = html; } }
+// The chats this one's agents started that are at work or wait for an answer: pills like the rest.
+// What they ask permission for is answered from here (S.subAsks: chat id -> prompts), so nobody has
+// to find the subchat first.
+S.subAsks = new Map();
+const activeSubs = () => (!S.current ? [] : S.sessions.filter(x => x.parent && (atWork(x) || x.asking) && chatsAbove(x).some(p => p.id === S.current)).map(x => ({ id: 'sub:' + x.id, kind: 'sub', sid: x.id, run: x.running, asking: !!x.asking, external: !!x.external, reason: x.title || 'Subchat', startedAt: x.startedAt || null })));
+const wakeItems = () => [...activeSubs(), ...S.wakes];
+const openItem = () => wakeItems().find(x => x.id === S.wakeOpen);
+function subAskHtml(ev) {
+  const inp = ev.input || {};
+  if (ev.kind === 'question') return `<div class="wpask"><b>It has a question for you</b><div class="permacts"><button type="button" class="chip" data-wgo="1">Answer in its chat</button></div></div>`;
+  return `<div class="wpask" data-ask="${esc(ev.id)}"><b>Allow ${esc(ev.tool)}?</b>${typeof inp.command === 'string' ? '' : ` <span class="wparg">${esc(inp.file_path || inp.notebook_path || inp.path || inp.url || toolInfo(ev.tool, inp).arg || '')}</span>`}<div class="wpbody">${typeof inp.command === 'string' ? `<pre class="wpcmd">${esc(inp.command)}</pre>` : toolBody(ev.tool, inp).html}</div><div class="permacts"><button type="button" class="chip" data-wallow="once">Allow once</button><button type="button" class="chip" data-wallow="turn" title="Allow every tool call it asks about until it ends">Allow all until it ends</button><button type="button" class="chip" data-wallow="deny">Deny</button></div></div>`;
+}
+async function loadSubAsks(w) {
+  if (!w?.asking || !w.run) { if (w) S.subAsks.delete(w.sid); return; }
+  try { S.subAsks.set(w.sid, (await getJSON(`/api/run/${w.run}/permission`)).asks || []); } catch { return; }
+  renderWakePop();
+}
+// Its last steps, a line each.
+function stepLines(msgs) {
+  const out = [];
+  for (const m of msgs) if (m.message?.role === 'assistant') for (const b of Array.isArray(m.message.content) ? m.message.content : []) {
+    if (b.type === 'text' && b.text?.trim()) out.push(b.text.trim().replace(/\s+/g, ' ').slice(0, 300));
+    else if (b.type === 'tool_use') { const t = toolInfo(b.name, b.input || {}); out.push(`${t.verb} ${String(t.arg || '').split('\n')[0].slice(0, 160)}`.trim()); }
+  }
+  return out.slice(-12).join('\n');
+}
 const wakeLabel = w => (wakeRuns(w) ? PWait.runningLabel(w.reason) || w.command.split('\n')[0] : w.reason);
-const wakeMark = w => (wakeRuns(w) ? runDot() : w.kind === 'timer' || w.kind === 'schedule' ? icon('clock', 'i wic') : spinHtml());
+const wakeMark = w => (w.kind === 'sub' ? (w.asking ? '<span class="udot"></span>' : runDot()) : wakeRuns(w) ? runDot() : w.kind === 'timer' || w.kind === 'schedule' ? icon('clock', 'i wic') : spinHtml());
 function wakeTime(w, now) {
+  if (w.kind === 'sub') return w.startedAt ? span(now - w.startedAt) : '';
   if (w.kind === 'timer' || w.kind === 'schedule') return w.due ? `in ${span(w.due - now)}` : '';
   return span(now - w.startedAt);
 }
 function wakeDetail(w, now) {
+  if (w.kind === 'sub') return w.startedAt ? `For ${span(now - w.startedAt)}` : '';
   if (w.kind === 'schedule') return [w.human, w.due ? `next at ${clockTime(w.due)}, in ${span(w.due - now)}` : ''].filter(Boolean).join(` ${GL.dot} `);
   if (w.kind === 'timer') return `Wakes at ${clockTime(w.due)}, in ${span(w.due - now)}`;
   if (w.kind === 'terminal') return `In the terminal for ${span(now - w.startedAt)}`;
@@ -5653,21 +5685,33 @@ function renderWakes() {
   const row = $('#wakeRow'); if (!row) return;
   // What a session waits for is shown in that session only: never on the new session page.
   if (!S.current && S.wakes.length) S.wakes = [];
-  row.classList.toggle('on', S.wakes.length > 0);
-  if (S.wakeOpen && !S.wakes.some(w => w.id === S.wakeOpen)) S.wakeOpen = null;
+  const items = wakeItems();
+  row.classList.toggle('on', items.length > 0);
+  if (S.wakeOpen && !items.some(w => w.id === S.wakeOpen)) S.wakeOpen = null;
   const now = Date.now();
-  setWakeHtml($('#wakeStrip'), S.wakes.map(w => {
+  setWakeHtml($('#wakeStrip'), items.map(w => {
+    if (w.kind === 'sub') {
+      const open = w.id === S.wakeOpen;
+      return `<button type="button" class="wpill ${w.asking ? 'asking' : 'running'} ${open ? 'open' : ''}" data-wopen="${esc(w.id)}" aria-expanded="${open}" title="${esc(`Chat started by this one's agent: ${w.reason}`)}">${wakeMark(w)}<b>${w.asking ? 'Needs your answer' : 'Subchat'}</b><span class="wl">${esc(w.reason)}</span><span class="wtime"></span></button>`;
+    }
     const runs = wakeRuns(w), open = w.id === S.wakeOpen;
     const chips = w.kind === 'schedule' ? '' : runChip(PWait.ghRun(w.command || w.reason), (w.startedAt || w.at || now) - 600000);
     return `<button type="button" class="wpill ${runs ? 'running' : ''} ${open ? 'open' : ''}" data-wopen="${esc(w.id)}" aria-expanded="${open}" title="${esc((runs ? 'Running: ' : w.kind === 'schedule' ? 'Scheduled: ' : 'Waiting: ') + wakeLabel(w))}">${wakeMark(w)}${runs ? '<b>Running</b>' : ''}<span class="wl">${esc(wakeLabel(w))}</span><span class="wtime"></span></button>${chips}`;
   }).join(''));
-  for (const p of $$('#wakeStrip .wpill')) { const w = S.wakes.find(x => x.id === p.dataset.wopen); if (w) p.querySelector('.wtime').textContent = wakeTime(w, now); }
+  for (const p of $$('#wakeStrip .wpill')) { const w = items.find(x => x.id === p.dataset.wopen); if (w) p.querySelector('.wtime').textContent = wakeTime(w, now); }
   renderWakePop(now);
 }
 function renderWakePop(now = Date.now()) {
-  const pop = $('#wakePop'), w = S.wakes.find(x => x.id === S.wakeOpen);
+  const pop = $('#wakePop'), w = openItem();
   pop.classList.toggle('on', !!w);
   if (!w) { setWakeHtml(pop, ''); return; }
+  if (w.kind === 'sub') {
+    const asks = w.asking ? S.subAsks.get(w.sid) || [] : [];
+    setWakeHtml(pop, `<div class="wphead">${wakeMark(w)}<b>${w.asking ? 'Needs your answer' : 'Subchat'}</b><span class="wl">${esc(w.reason)}</span></div>${asks.map(subAskHtml).join('')}<pre class="wpout" data-for="${esc(w.id)}" hidden></pre>
+      <div class="wpfoot"><span class="wpmeta"></span><button type="button" class="chip" data-wgo="1">Open chat</button><button type="button" class="chip" data-wcancel="1" title="Stops this agent">Stop</button></div>`);
+    pop.querySelector('.wpmeta').textContent = wakeDetail(w, now);
+    return;
+  }
   const runs = wakeRuns(w), text = w.command || w.prompt || '';
   setWakeHtml(pop, `<div class="wphead">${wakeMark(w)}<b>${runs ? 'Running' : w.kind === 'schedule' ? 'Scheduled' : 'Waiting'}</b><span class="wl">${esc(PWait.runningLabel(w.reason) || (runs ? '' : w.reason))}</span></div>
     ${text ? `<pre class="wpcmd">${esc(text)}</pre>` : ''}${w.command ? '<pre class="wpout" data-for="' + esc(w.id) + '" hidden></pre>' : ''}
@@ -5676,8 +5720,12 @@ function renderWakePop(now = Date.now()) {
 }
 // What the open one's command printed last, kept at its end unless scrolled up.
 async function loadWakeOutput() {
-  const w = S.wakes.find(x => x.id === S.wakeOpen); if (!w?.command) return;
-  let r; try { r = await getJSON(`/api/wakes/${w.id}/output`); } catch { return; }
+  const w = openItem(); if (!w || !(w.command || w.kind === 'sub')) return;
+  let r;
+  try {
+    if (w.kind === 'sub') { loadSubAsks(w); r = { text: stepLines((await getJSON(`/api/session/${w.sid}?tail=1`)).messages || []) }; }
+    else r = await getJSON(`/api/wakes/${w.id}/output`);
+  } catch { return; }
   const box = $('#wakePop .wpout'); if (!box || box.dataset.for !== w.id) return;
   const text = r.text.trim(); if (text === box.textContent) return;
   const end = box.scrollHeight - box.scrollTop - box.clientHeight < 20;
@@ -5693,7 +5741,19 @@ async function loadWakes() {
 $('#wakeRow')?.addEventListener('click', async e => {
   const pill = e.target.closest('[data-wopen]');
   if (pill) { openWake(S.wakeOpen === pill.dataset.wopen ? null : pill.dataset.wopen); return; }
-  const b = e.target.closest('#wakePop button'), w = S.wakes.find(x => x.id === S.wakeOpen); if (!b || !w) return;
+  const b = e.target.closest('#wakePop button'), w = openItem(); if (!b || !w) return;
+  if (b.dataset.wgo) { openWake(null); openSession(w.sid); return; }
+  if (b.dataset.wallow) {
+    const box = b.closest('[data-ask]'), how = b.dataset.wallow, btns = [...box.querySelectorAll('button')];
+    btns.forEach(x => { x.disabled = true; });
+    try { await postJSON(`/api/run/${w.run}/permission`, { id: box.dataset.ask, allow: how !== 'deny', turn: how === 'turn' }); S.subAsks.set(w.sid, (S.subAsks.get(w.sid) || []).filter(a => a.id !== box.dataset.ask)); }
+    catch (err) { btns.forEach(x => { x.disabled = false; }); toast(err.message); }
+    await loadSessions(); renderWakes(); return;
+  }
+  if (w.kind === 'sub') {
+    try { await postJSON(w.external ? `/api/session/${w.sid}/stop` : `/api/stop/${w.run}`, {}); toast('Stopping...'); } catch (err) { toast(err.message); }
+    openWake(null); loadSessions(); return;
+  }
   if (b.dataset.wcopy) { copyText(w.command, 'the command'); return; }
   if (b.dataset.wterm) { if (window.Panes?.dock?.focusTerm(w.termId)) openWake(null); else toast('That terminal is closed'); return; }
   try { const r = await postJSON(`/api/wakes/${w.id}/cancel`, {}); if (r?.asked) toast('Asked the agent to cancel it'); } catch (err) { toast(err.message); }
@@ -5706,8 +5766,9 @@ window.addEventListener('keydown', e => {
   e.preventDefault(); e.stopImmediatePropagation();
   const id = S.wakeOpen; openWake(null); $$('#wakeStrip .wpill').find(p => p.dataset.wopen === id)?.focus();
 }, true);
-setInterval(() => { if (S.wakeOpen && !document.hidden) { renderWakePop(); loadWakeOutput(); } }, 1000);
-setInterval(() => { if (S.wakes.length && !document.hidden) renderWakes(); }, 5000);
+setInterval(() => { if (S.wakeOpen && !document.hidden) { renderWakePop(); if (openItem()?.kind !== 'sub') loadWakeOutput(); } }, 1000);
+setInterval(() => { if (!document.hidden && openItem()?.kind === 'sub') loadWakeOutput(); }, 3000);
+setInterval(() => { if (!document.hidden && wakeItems().length) renderWakes(); }, 5000);
 // A wake-up was set, fired or cancelled somewhere (the built-in MCP server's UI event; panes.js).
 window.onWakeEvent = m => {
   loadSessions();

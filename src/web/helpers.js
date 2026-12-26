@@ -191,6 +191,12 @@ var PDiff = (() => {
 })();
 // A shell command that waits: how long, so the status line can count down instead of only saying
 // that the command runs.
+/** The chats above a subchat, nearest first ({ id, parent } records by id); the last one is the chat the user started. */
+function parentsOf(s, get) {
+  const out = [], seen = new Set([s && s.id]);
+  for (let p = s && s.parent && get(s.parent); p && !seen.has(p.id); p = p.parent && get(p.parent)) { seen.add(p.id); out.push(p); }
+  return out;
+}
 const PWait = (() => {
   // A progress message can be followed by a long silent tool call with no tool
   // event. Only live text is evidence that the provider is still writing.
@@ -628,4 +634,4 @@ const PSync = (() => {
   }
   return { summary };
 })();
-if (typeof module !== 'undefined') module.exports = Object.assign(PLogic, PDiff, PWait, PLink, { PAgent, PSync });
+if (typeof module !== 'undefined') module.exports = Object.assign(PLogic, PDiff, PWait, PLink, { PAgent, PSync, parentsOf });
