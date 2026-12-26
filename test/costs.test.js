@@ -35,3 +35,12 @@ test('a reply of a model without a price keeps its tokens', () => {
   assert.deepStrictEqual(c.byModel.new, { usd: 0, replies: 1, inp: 100, out: 20, cr: 0, cw: 0, priced: false });
   assert.deepStrictEqual([day.new.inp, day.new.out, c.total, c.unpriced], [100, 20, 0, ['new']]);
 });
+
+test('a reply repeated in a subagent transcript counts once', () => {
+  const file = path.join(cfg, 'd.jsonl'), sub = path.join(cfg, 'd', 'subagents');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.writeFileSync(file, reply('a', 1e6, 0));
+  fs.writeFileSync(path.join(sub, 'agent-x.jsonl'), [reply('a', 1e6, 0), reply('b', 1e6, 0)].join('\n'));
+  fs.writeFileSync(path.join(sub, 'agent-y.jsonl'), reply('b', 1e6, 0));
+  assert.deepStrictEqual([sessionCost(file).total, sessionCost(file).subagents], [2, 1]);
+});

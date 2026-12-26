@@ -176,6 +176,15 @@ function createStats({ dataDir = null, now = Date.now } = {}) {
     }
     return { usd: out[5] / 1e6, tokens: out[1] + out[2] + out[3] + out[4], replies: out[0] };
   }
+  /** Tokens per day of a provider's chats in one place: another user folder (`home`), or this user's own (null). */
+  function dayTokens(providerId, home = null) {
+    const pre = providerId + SEP + (home ? `@${home}:` : ''), out = {};
+    for (const [k, e] of Object.entries(st.s)) {
+      if (!k.startsWith(pre) || (!home && k[pre.length] === '@')) continue;
+      for (const [day, models] of Object.entries(e[2] || {})) for (const r of Object.values(models)) out[day] = (out[day] || 0) + r[1] + r[2] + r[3] + r[4];
+    }
+    return out;
+  }
   function summary(names = {}) {
     const obj = r => ({ replies: r[0], input: r[1], output: r[2], cacheRead: r[3], cacheWrite: r[4], tokens: r[1] + r[2] + r[3] + r[4], usd: r[5] / 1e6 });
     const total = row(), models = new Map(), provs = new Map(), days = [];
@@ -211,7 +220,7 @@ function createStats({ dataDir = null, now = Date.now } = {}) {
     };
   }
 
-  return { record, counted, forget, drop, extra, turn, percent, recent, summary, flush, file };
+  return { record, counted, forget, drop, extra, turn, percent, recent, dayTokens, summary, flush, file };
 }
 
 /**

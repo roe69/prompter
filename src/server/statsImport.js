@@ -95,15 +95,30 @@ function dropHomes(stats, providerIds, { keep = [] } = {}) {
  * figures are marked `est`. The oldest days have only a message count: they share the tokens the
  * all-time totals hold beyond the days that have tokens, by their message counts, with the same
  * mix of models on each (`spread`).
+ * Claude Code adds up its transcripts' lines, and a reply has one per content block, each with
+ * the whole reply's usage: its count is about twice the real one. `overcount` measures by how much.
+ * `tokensOf(providerId, home)`: the tokens per day counted from that home's chats (stats.dayTokens).
  */
-function withOwnCounts(sum, priceTables = {}) {
+const OVERCOUNT = 2; // as measured, for a count with too few days in common with the chats
+function overcount(x, counted) {
+  const ratios = [];
+  for (const [day, r] of Object.entries(x.days || {})) {
+    const own = Object.values(r[3] || {}).reduce((a, v) => a + v, 0);
+    if (own && counted[day]) ratios.push(own / counted[day]);
+  }
+  if (ratios.length < 7) return OVERCOUNT;
+  // The median: single days are off either way (the CLI's days are UTC, and some chats are gone).
+  ratios.sort((a, b) => a - b);
+  return Math.min(4, Math.max(1, ratios[ratios.length >> 1]));
+}
+function withOwnCounts(sum, priceTables = {}, tokensOf = () => ({})) {
   const byDay = new Map(sum.days.map(d => [d.day, d]));
   const est = { days: 0, usd: 0, tokens: 0, messages: 0, from: null, to: null, unpriced: [] };
   const blank = () => ({ replies: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, usd: 0 });
   const addTo = (into, r) => { for (const k of Object.keys(blank())) into[k] = (into[k] || 0) + (r[k] || 0); };
   for (const x of sum.extra || []) {
     if (!isOwnCount(x) || !x.provider) continue;
-    const pid = x.provider, priceTable = priceTables[pid] || {};
+    const pid = x.provider, priceTable = priceTables[pid] || {}, over = overcount(x, tokensOf(pid, x.home) || {});
     const name = (sum.providers.find(o => o.id === pid) || {}).name || x.providerName || pid;
     const have = new Set(sum.days.filter(d => d.models.some(m => m.provider === pid && !m.est)).map(d => d.day));
     const firstOwn = [...have].sort()[0] || '9999';
@@ -130,7 +145,8 @@ function withOwnCounts(sum, priceTables = {}) {
       if (!d.est) { d.est = true; d.messages = 0; d.sessions = 0; est.days++; if (!est.from || day < est.from) est.from = day; if (!est.to || day > est.to) est.to = day; }
       d.messages += r[0]; d.sessions += r[1]; est.messages += r[0];
       if (spread) d.spread = true;
-      for (const [model, tokens] of perModel) {
+      for (const [model, raw] of perModel) {
+        const tokens = Math.round(raw / over);
         const s = split[model] || { f: [0, 0, 1, 0], perToken: null };
         const part = { replies: 0, input: Math.round(tokens * s.f[0]), output: Math.round(tokens * s.f[1]), cacheRead: Math.round(tokens * s.f[2]), cacheWrite: Math.round(tokens * s.f[3]), tokens, usd: s.perToken == null ? 0 : tokens * s.perToken };
         if (s.perToken == null && !est.unpriced.includes(model)) est.unpriced.push(model);

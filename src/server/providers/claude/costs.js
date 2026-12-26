@@ -35,6 +35,8 @@ function costFromRecords(recs, table, into, bucket) {
   const seen = new Map();
   for (const r of recs) if (r.type === 'assistant' && r.message && r.message.id && r.message.usage && r.message.model !== '<synthetic>') seen.set(r.message.id, r);
   for (const [mid, r] of seen) {
+    if (into.seen.has(mid)) continue; // a subagent's transcript can repeat replies of the chat or of another subagent
+    into.seen.add(mid);
     const c = replyFigures(r.message.model, r.message.usage, table), priced = c.usd != null;
     const m = r.message.model;
     const b = into.byModel[m] || (into.byModel[m] = { usd: 0, replies: 0, inp: 0, out: 0, cr: 0, cw: 0, priced });
@@ -64,7 +66,7 @@ function jsonlFiles(dir, depth = 0) {
 }
 function sessionCost(file, recs) {
   const table = priceTable();
-  const into = { total: 0, main: 0, subagents: 0, workflows: 0, byModel: {}, byDay: {}, unpriced: new Set(), perReply: {}, parts: { main: emptyPart(), subagents: emptyPart(), workflows: emptyPart() } };
+  const into = { total: 0, main: 0, subagents: 0, workflows: 0, byModel: {}, byDay: {}, unpriced: new Set(), seen: new Set(), perReply: {}, parts: { main: emptyPart(), subagents: emptyPart(), workflows: emptyPart() } };
   costFromRecords(recs || readRecords(file), table, into, 'main');
   into.parts.main.files = 1;
   const subDir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents'), wfDir = path.join(subDir, 'workflows') + path.sep;

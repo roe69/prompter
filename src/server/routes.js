@@ -1145,7 +1145,7 @@ function createRouter(ctx) {
     if (req.method === 'GET' && p === '/api/stats') {
       if (url.searchParams.has('counting')) return json(res, 200, counting);
       if (url.searchParams.has('refresh')) sweepLocal().then(sweepOther);
-      return json(res, 200, { ...statsImport.withOwnCounts(stats.summary(Object.fromEntries(providers.list.map(x => [x.id, x.displayName]))), priceTables()), counting, other: { enabled: store.state.prefs.statsOtherHomes !== false, homes: other.homes, busy: other.busy, done: other.done, total: other.total } });
+      return json(res, 200, { ...statsImport.withOwnCounts(stats.summary(Object.fromEntries(providers.list.map(x => [x.id, x.displayName]))), priceTables(), (pid, home) => stats.dayTokens(pid, home === os.homedir() ? null : home)), counting, other: { enabled: store.state.prefs.statsOtherHomes !== false, homes: other.homes, busy: other.busy, done: other.done, total: other.total } });
     }
     if (req.method === 'GET' && p === '/api/plan') return lacks('plan') ? unsupported() : json(res, 200, await provider.plan(url.searchParams.has('refresh')));
     if (req.method === 'GET' && p === '/api/auth') return lacks('authStatus') ? unsupported() : json(res, 200, await provider.authStatus());

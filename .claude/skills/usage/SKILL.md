@@ -38,6 +38,9 @@ lifetime counters (kept by Prompter).
 - Workflow agents write to `<session>/subagents/workflows/<run>/agent-*.jsonl`, a level below the subagents: a
   reader of `subagents/` must descend. Counting more of a chat than before: raise `r` in `stats.js` so the sweep
   counts old chats again.
+- `stats-cache.json` counts every transcript line, so each reply about twice, and its days are UTC: `overcount` in
+  `statsImport.js` scales the estimates by the median day both records have. Never use its tokens raw.
+- A forked chat repeats its parent's replies (same message ids, no `forkedFrom` mark): they are counted in both chats.
 - A new model has replies before it has a price: `sessionCost` must keep the tokens and mark `priced: false`, and the
   provider needs `hasPrice(model)`, so `counted` lets the chat be read again once the price is there.
 - "My $N chat is not in the stats": Stats has no list per chat. Its cost is split over days and over the models of its

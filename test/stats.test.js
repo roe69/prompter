@@ -160,10 +160,10 @@ test('stats: days only a CLI\'s own count has are added as estimates, at its pro
   // only days before the first day counted from chats; the per-token price is the all-time blend
   assert.deepStrictEqual(sum.days.map(d => [d.day, !!d.est]), [['2026-06-02', true], ['2026-08-01', true], ['2026-10-23', false]]);
   const d = sum.days[1], perToken = (100 * 10 + 100 * 50 + 100 * 20 + 700 * 1) / 1e6 / 1000;
-  assert.deepStrictEqual([d.tokens, d.input, d.output, d.cacheRead, d.cacheWrite, d.messages], [2000, 200, 200, 1400, 200, 50]);
-  assert.ok(Math.abs(d.usd - 2000 * perToken) < 1e-12);
-  assert.deepStrictEqual([sum.estimated.days, sum.estimated.tokens, sum.estimated.from, sum.estimated.to], [2, 2000, '2026-06-02', '2026-08-01']);
-  assert.ok(Math.abs(sum.total.usd - (5 + 2000 * perToken)) < 1e-9);
+  assert.deepStrictEqual([d.tokens, d.input, d.output, d.cacheRead, d.cacheWrite, d.messages], [1000, 100, 100, 700, 100, 50]); // the CLI's count is halved: it has each reply about twice
+  assert.ok(Math.abs(d.usd - 1000 * perToken) < 1e-12);
+  assert.deepStrictEqual([sum.estimated.days, sum.estimated.tokens, sum.estimated.from, sum.estimated.to], [2, 1000, '2026-06-02', '2026-08-01']);
+  assert.ok(Math.abs(sum.total.usd - (5 + 1000 * perToken)) < 1e-9);
   assert.strictEqual(sum.models[0].first, '2026-08-01');
 });
 
@@ -176,9 +176,9 @@ test('stats: days with only a message count share what the all-time totals hold 
     days: { '2026-06-02': [30, 2, 7, {}], '2026-06-03': [10, 1, 1, {}], '2026-08-01': [50, 3, 9, { m: 600 }], '2026-11-01': [9, 1, 1, { n: 400 }] } });
   const sum = withOwnCounts(s.summary({ claude: 'Claude Code' }), {});
   // m: 1000 all-time, 600 on a day of its own, so 400 for the two bare days, 3 to 1; n has nothing left
-  assert.deepStrictEqual(sum.days.map(d => [d.day, d.tokens, !!d.spread]), [['2026-06-02', 300, true], ['2026-06-03', 100, true], ['2026-08-01', 600, false], ['2026-10-23', sum.days[3].tokens, false]]);
-  assert.deepStrictEqual(sum.days[0].models.map(m => [m.model, m.cacheRead]), [['m', 210]]);
-  assert.strictEqual(sum.estimated.tokens, 1000);
+  assert.deepStrictEqual(sum.days.map(d => [d.day, d.tokens, !!d.spread]), [['2026-06-02', 150, true], ['2026-06-03', 50, true], ['2026-08-01', 300, false], ['2026-10-23', sum.days[3].tokens, false]]);
+  assert.deepStrictEqual(sum.days[0].models.map(m => [m.model, m.cacheRead]), [['m', 105]]);
+  assert.strictEqual(sum.estimated.tokens, 500);
 });
 
 test('a stats file from before workflow agents were counted gets its chats counted again', () => {
@@ -211,4 +211,16 @@ test('stats: a file from before that rule has its chats without cost counted aga
   assert.deepStrictEqual([s.counted('p', 'a', 5), s.counted('p', 'b', 5)], [false, true]);
   s.record('p', 'a', { m: by(2, 3, 10, 10) }, { mtime: 5, byDay: { '2026-12-01': { m: by(2, 3, 10, 10) } } });
   assert.deepStrictEqual([s.summary().total.usd, s.summary().total.replies], [7, 4]);
+});
+
+test('stats: a CLI\'s own count is scaled by how far it is off on the days its chats have too', () => {
+  const { withOwnCounts } = require('../src/server/statsImport');
+  const s = createStats({}), days = { '2026-08-01': [50, 3, 9, { m: 3000 }] }, byDay = {};
+  for (let i = 1; i <= 7; i++) { days[`2026-10-0${i}`] = [9, 1, 1, { m: i === 7 ? 9000 : 300 }]; byDay[`2026-10-0${i}`] = { m: by(1, 1, 50, 50) }; }
+  s.record('claude', '@/h:a', { m: by(7, 7, 350, 350) }, { byDay });
+  s.record('claude', 'mine', { m: by(1, 1, 1e6, 0) }, { byDay: { '2026-10-01': { m: by(1, 1, 1e6, 0) } } }); // another home's chats do not count
+  s.extra('f', { kind: 'own-count', provider: 'claude', home: '/h', models: { m: [0, 0, 100, 0] }, days });
+  assert.deepStrictEqual([s.dayTokens('claude', '/h')['2026-10-01'], s.dayTokens('claude')['2026-10-01']], [100, 1e6]);
+  const sum = withOwnCounts(s.summary(), {}, (pid, home) => s.dayTokens(pid, home));
+  assert.strictEqual(sum.estimated.tokens, 1000); // three times too high, by the median day
 });
