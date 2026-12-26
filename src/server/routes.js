@@ -751,6 +751,13 @@ function createRouter(ctx) {
       if (!sid || !validSessionId(sid)) return json(res, 400, { error: 'session required' });
       return json(res, 200, { wakes: [...wakes.list(sid), ...schedList(sid)], now: Date.now() });
     }
+    // The last lines a running command printed, for its details above the message box.
+    if (req.method === 'GET' && seg[2] === 'wakes' && seg[3] && seg[4] === 'output' && !seg[5]) {
+      const o = wakes.output(seg[3]), t = o && o.termId ? terms.get(o.termId) : null;
+      if (!o || (o.termId && !t)) return json(res, 404, { error: 'that command is gone' });
+      const raw = t ? terms.output(t).buf.subarray(-16000).toString('utf8') : o.text.slice(-16000);
+      return json(res, 200, { text: screenText(raw).trimEnd().split('\n').slice(-100).join('\n') });
+    }
     if (req.method === 'POST' && seg[2] === 'wakes' && seg[3] && seg[4] === 'cancel' && !seg[5]) {
       // A CLI's scheduled job: only its agent can delete it, so it is asked to.
       const sm = /^sched:([^:]+):(.+)$/.exec(seg[3]);

@@ -40,7 +40,8 @@ One CLI process per turn, detached, its output tailed from files; the window rep
 - The status line under a reply: `renderWork` (label from `setWork`/`workLabel`, timer, tokens). A command that
   sleeps first counts down there: `noteSleep`/`sleepLeft` (`S.sleeps`), parsed by `PWait.sleepSeconds` in
   `src/web/helpers.js` (tested in `test/helpers.test.js`); `waitingText` does the same for a background sleep.
-- "Running" (green `.rundot`/`.runtag`) or "Waiting": `PWait.onlyWaits(command)` in `helpers.js` decides, for wake-up rows and the sidebar chip (`wakeRuns`) and the background status line (`bgRuns`) in `app.js`.
+- Wake-ups above the composer: pills in `#wakeStrip`, details in `#wakePop` (`renderWakes`, `renderWakePop`; `S.wakeOpen`), live output from `GET /api/wakes/<id>/output`. Trap: `setWakeHtml` replaces the markup only when it changed; put ticking text in by `textContent`.
+- "Running" (green `.rundot`) or "Waiting": `PWait.onlyWaits(command)` in `helpers.js` decides, for wake-up rows and the sidebar chip (`wakeRuns`) and the background status line (`bgRuns`) in `app.js`.
 - `PWait.workStatus` shows "Waiting for output" after 5 s without live text. Only text deltas refresh `S.live.lastTextAt`. The elapsed timer covers the whole turn.
 - The chip for a GitHub run a wait is for (waiting line and wake-up rows): section "the GitHub run a wait is for" in
   `app.js` (`runChip`, `S.ghRuns`); the command is read by `PWait.ghRun`, the run by `/api/git/session-run`

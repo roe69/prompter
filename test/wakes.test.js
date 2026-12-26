@@ -108,6 +108,8 @@ test('check-ins: a running command checks in with its new output, only while the
   assert.strictEqual(w.list(SID)[0].checkInMs, 150);
   await new Promise(r => setTimeout(r, 400));
   assert.strictEqual(sent.length, 0, 'no check-in while the session is busy');
+  await until(() => /tick 1/.test(w.output(v.id).text), 'its output so far');
+  assert.strictEqual(w.output('gone'), null);
   free = true;
   await until(() => sent.some(s => s.text.startsWith(HEADER)), 'the wake-up');
   const checks = sent.filter(s => s.text.startsWith(CHECK_IN_HEADER));

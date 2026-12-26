@@ -125,7 +125,7 @@ function createWakes({ file = null, deliver, changed = () => {}, resolveSession 
     let proc;
     try { proc = spawnFn(c.file, c.args, { cwd: w.cwd || undefined, env: cleanEnv({ TERM: 'dumb', NO_COLOR: '1', CI: '1' }), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); }
     catch (e) { setImmediate(() => finish({ error: e.message })); live.set(w.id, {}); return; }
-    const l = { proc };
+    const l = { proc, output: () => out };
     live.set(w.id, l);
     proc.stdout.on('data', add); proc.stderr.on('data', add);
     proc.on('error', e => finish({ error: e.message }));
@@ -207,6 +207,11 @@ function createWakes({ file = null, deliver, changed = () => {}, resolveSession 
     changed({ sessionId: sessionOf(w), id: w.id, cancelled: true });
     return true;
   }
+  /** Of a running one: its terminal, or what its command printed so far (the end of it). null when it is gone. */
+  function output(id) {
+    const w = items.get(String(id)), l = live.get(String(id));
+    return !w ? null : w.kind === 'terminal' ? { termId: w.termId } : { text: l && l.output ? l.output() : '' };
+  }
   const list = who => [...items.values()].filter(w => owns(w, who)).map(view);
   const count = sessionId => { let n = 0; for (const w of items.values()) if (sessionOf(w) === sessionId) n++; return n; };
   // For the sidebar: the timer due soonest, else the command waited on longest.
@@ -237,7 +242,7 @@ function createWakes({ file = null, deliver, changed = () => {}, resolveSession 
     live.clear();
   }
 
-  return { addTimer, addCommand, addTerminal, cancel, list, count, next, size: () => items.size, restore, close };
+  return { addTimer, addCommand, addTerminal, cancel, output, list, count, next, size: () => items.size, restore, close };
 }
 
 module.exports = { createWakes, wakeMessage, checkInMessage, shellCommand, HEADER, CHECK_IN_HEADER, MAX_PER_SESSION };

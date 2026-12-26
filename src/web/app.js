@@ -2967,6 +2967,16 @@ function waitingText() {
   const head = bgRuns() ? `Running ${list.length === 1 ? '' : list.length + ' tasks '}in the background` : `Waiting for ${list.length === 1 ? 'a background task' : list.length + ' background tasks'}`;
   return `${head}: ${list.map(x => x.label).join(', ')} ${GL.dot} ${dur}${left > 0 ? ` ${GL.dot} ${PWait.duration(left)} left` : ''}`;
 }
+// Open a tool call's row in the chat, with the folds around it.
+function revealTool(el) {
+  for (let p = el; p; p = p.parentElement?.closest('.steps, .tool')) p.classList.add('open');
+  el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+// A click on the status line: the newest background step, where its output is.
+function showBackground() {
+  const el = [...S.bg.keys()].reverse().map(id => S.toolEls.get(id)).find(x => x?.isConnected);
+  if (el) revealTool(el); else toast('That step is not in this part of the chat');
+}
 // The reply's text is done but the run goes on: show what it waits for.
 function showWaiting() {
   // Only when something does run: the CLI's own count of its background tasks (bgtasks), or a
@@ -2976,7 +2986,8 @@ function showWaiting() {
   S.waiting = S.waiting || Date.now();
   hideWorking();
   const w = document.createElement('div'); w.className = 'working waiting'; w.id = 'working';
-  w.innerHTML = `${icon('clock')}${runDot()}<span id="workText"></span><span id="workRuns"></span><small>The reply continues by itself when it finishes. Stop ends it.</small>`;
+  w.innerHTML = `${icon('clock')}${runDot()}<button type="button" id="workText"></button><span id="workRuns"></span>`;
+  w.querySelector('#workText').onclick = showBackground;
   thread().appendChild(w); renderWork(); scrollDown();
 }
 // Something arrived after the wait (the background task reported back): a normal reply again.
@@ -3461,8 +3472,7 @@ document.addEventListener('click', e => {
   const show = e.target.closest?.('#agentRow [data-ashow]');
   if (show) {
     const el = S.toolEls.get(S.tasks.get(show.closest('.arun').dataset.task)?.tool); if (!el) return;
-    for (let p = el; p; p = p.parentElement?.closest('.steps, .tool')) p.classList.add('open');
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    revealTool(el);
     return;
   }
   // A workflow's list at its full height (the row then scrolls only when the window is too short for it).
@@ -3490,7 +3500,7 @@ function renderWork() {
   if (S.tasks.size) renderTasks();
   const t = $('#workText'); if (!t) return;
   $('#working').hidden = workIsAgents();
-  if (S.waiting && $('#working')?.classList.contains('waiting')) { $('#working').classList.toggle('running', bgRuns()); t.textContent = waitingText(); t.title = [...S.bg.values()].map(x => x.label).join('\n'); workRuns([...[...S.bg.values()].map(x => x.run), ...turnRunRefs()]); return; }
+  if (S.waiting && $('#working')?.classList.contains('waiting')) { $('#working').classList.toggle('running', bgRuns()); t.textContent = waitingText(); t.title = [...[...S.bg.values()].map(x => x.label), 'The reply continues by itself when this finishes. Click to show the step.'].join('\n'); workRuns([...[...S.bg.values()].map(x => x.run), ...turnRunRefs()]); return; }
   workRuns(turnRunRefs());
   const now = Date.now();
   const secs = S.startedAt ? Math.round((now - S.startedAt) / 1000) : 0;
@@ -5618,39 +5628,85 @@ function flushEarlyQueue() {
 }
 // ---------- wake-ups ----------
 // What the session's agent asked to be woken for (the built-in tools wake_after and
-// wake_when_done; src/server/wakes.js): a line each above the message box, with how long is left
+// wake_when_done; src/server/wakes.js): a pill each above the message box, with how long is left
 // or how long the command has run, and Cancel. When one fires, its message arrives like a queued one.
-S.wakes = [];
+S.wakes = []; S.wakeOpen = null; // the one whose details are open
 const span = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`; };
 const clockTime = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// A pill each, on one line; a click opens its details over the chat, so nothing below or above moves.
+// The markup is replaced only when it changed (a click must not lose its button), the times in place.
+const sameHtml = h => h.replace(/animation-delay:[^";]*/g, '');
+function setWakeHtml(el, html) { const k = sameHtml(html); if (el._k !== k) { el._k = k; el.innerHTML = html; } }
+const wakeLabel = w => (wakeRuns(w) ? PWait.runningLabel(w.reason) || w.command.split('\n')[0] : w.reason);
+const wakeMark = w => (wakeRuns(w) ? runDot() : w.kind === 'timer' || w.kind === 'schedule' ? icon('clock', 'i wic') : spinHtml());
+function wakeTime(w, now) {
+  if (w.kind === 'timer' || w.kind === 'schedule') return w.due ? `in ${span(w.due - now)}` : '';
+  return span(now - w.startedAt);
+}
+function wakeDetail(w, now) {
+  if (w.kind === 'schedule') return [w.human, w.due ? `next at ${clockTime(w.due)}, in ${span(w.due - now)}` : ''].filter(Boolean).join(` ${GL.dot} `);
+  if (w.kind === 'timer') return `Wakes at ${clockTime(w.due)}, in ${span(w.due - now)}`;
+  if (w.kind === 'terminal') return `In the terminal for ${span(now - w.startedAt)}`;
+  return `For ${span(now - w.startedAt)} ${GL.dot} checks in every ${span(w.checkInMs || 60000)} ${GL.dot} gives up at ${clockTime(w.timeoutAt)}`;
+}
 function renderWakes() {
   const row = $('#wakeRow'); if (!row) return;
   // What a session waits for is shown in that session only: never on the new session page.
   if (!S.current && S.wakes.length) S.wakes = [];
   row.classList.toggle('on', S.wakes.length > 0);
+  if (S.wakeOpen && !S.wakes.some(w => w.id === S.wakeOpen)) S.wakeOpen = null;
   const now = Date.now();
-  row.innerHTML = S.wakes.map(w => {
-    // A job the agent scheduled in its CLI (CronCreate, /loop): Cancel asks the agent to delete it.
-    if (w.kind === 'schedule') {
-      const when = [w.human, w.due ? `next at ${clockTime(w.due)} ${GL.dot} in ${span(w.due - now)}` : ''].filter(Boolean).join(` ${GL.dot} `);
-      return `<div class="witem" data-w="${esc(w.id)}">${icon('clock', 'i wic')}<span class="wt" title="${esc(w.prompt || '')}"><b>Scheduled:</b> ${esc(w.reason)}</span><span class="wd" title="${esc(w.cron || '')}">${esc(when)}</span><button class="qb" data-wcancel="1" title="Cancel: asks the agent to delete this scheduled task">${icon('x')}</button></div>`;
-    }
-    const chips = runChip(PWait.ghRun(w.command || w.reason), (w.startedAt || w.at || Date.now()) - 600000), many = chips.split('data-ghrun=').length > 2;
-    const runs = wakeRuns(w), label = runs ? PWait.runningLabel(w.reason) : w.reason;
-    const detail = w.kind === 'timer' ? `wakes at ${clockTime(w.due)} ${GL.dot} in ${span(w.due - now)}` : w.kind === 'terminal' ? `${runs ? '' : 'running '}in the terminal for ${span(now - w.startedAt)}` : `${runs ? '' : 'running '}for ${span(now - w.startedAt)} ${GL.dot} checks in every ${span(w.checkInMs || 60000)} ${GL.dot} gives up at ${clockTime(w.timeoutAt)}`;
-    return `<div class="witem${many ? ' multi' : ''}${runs ? ' running' : ''}" data-w="${esc(w.id)}">${w.kind === 'timer' ? icon('clock', 'i wic') : runs ? '' : spinHtml()}${runs ? `<span class="runtag">${runDot()}Running</span>` : ''}${runs && !label ? '' : `<span class="wt">${runs ? '' : '<b>Waiting:</b> '}${esc(label)}</span>`}<span class="wd" title="${esc(w.command || '')}">${w.command ? `<code>${esc(w.command.split('\n')[0].slice(0, 60))}</code> ${GL.dot} ` : ''}${esc(detail)}</span>${many ? '' : chips}<button class="qb" data-wcancel="1" title="${runs ? 'Stop this command' : 'Cancel: the session is not woken for this'}">${icon('x')}</button>${many ? `<div class="wruns">${chips}</div>` : ''}</div>`;
-  }).join('');
+  setWakeHtml($('#wakeStrip'), S.wakes.map(w => {
+    const runs = wakeRuns(w), open = w.id === S.wakeOpen;
+    const chips = w.kind === 'schedule' ? '' : runChip(PWait.ghRun(w.command || w.reason), (w.startedAt || w.at || now) - 600000);
+    return `<button type="button" class="wpill ${runs ? 'running' : ''} ${open ? 'open' : ''}" data-wopen="${esc(w.id)}" aria-expanded="${open}" title="${esc((runs ? 'Running: ' : w.kind === 'schedule' ? 'Scheduled: ' : 'Waiting: ') + wakeLabel(w))}">${wakeMark(w)}${runs ? '<b>Running</b>' : ''}<span class="wl">${esc(wakeLabel(w))}</span><span class="wtime"></span></button>${chips}`;
+  }).join(''));
+  for (const p of $$('#wakeStrip .wpill')) { const w = S.wakes.find(x => x.id === p.dataset.wopen); if (w) p.querySelector('.wtime').textContent = wakeTime(w, now); }
+  renderWakePop(now);
 }
+function renderWakePop(now = Date.now()) {
+  const pop = $('#wakePop'), w = S.wakes.find(x => x.id === S.wakeOpen);
+  pop.classList.toggle('on', !!w);
+  if (!w) { setWakeHtml(pop, ''); return; }
+  const runs = wakeRuns(w), text = w.command || w.prompt || '';
+  setWakeHtml(pop, `<div class="wphead">${wakeMark(w)}<b>${runs ? 'Running' : w.kind === 'schedule' ? 'Scheduled' : 'Waiting'}</b><span class="wl">${esc(PWait.runningLabel(w.reason) || (runs ? '' : w.reason))}</span></div>
+    ${text ? `<pre class="wpcmd">${esc(text)}</pre>` : ''}${w.command ? '<pre class="wpout" data-for="' + esc(w.id) + '" hidden></pre>' : ''}
+    <div class="wpfoot"><span class="wpmeta"></span>${w.command ? '<button type="button" class="chip" data-wcopy="1">Copy command</button>' : ''}${w.kind === 'terminal' ? '<button type="button" class="chip" data-wterm="1">Show terminal</button>' : ''}<button type="button" class="chip" data-wcancel="1" title="${runs ? 'Stops the command' : w.kind === 'schedule' ? 'Asks the agent to delete this scheduled task' : 'The session is not woken for this'}">${runs ? 'Stop' : 'Cancel'}</button></div>`);
+  pop.querySelector('.wpmeta').textContent = wakeDetail(w, now);
+}
+// What the open one's command printed last, kept at its end unless scrolled up.
+async function loadWakeOutput() {
+  const w = S.wakes.find(x => x.id === S.wakeOpen); if (!w?.command) return;
+  let r; try { r = await getJSON(`/api/wakes/${w.id}/output`); } catch { return; }
+  const box = $('#wakePop .wpout'); if (!box || box.dataset.for !== w.id) return;
+  const text = r.text.trim(); if (text === box.textContent) return;
+  const end = box.scrollHeight - box.scrollTop - box.clientHeight < 20;
+  box.hidden = !text; box.textContent = text;
+  if (end) box.scrollTop = box.scrollHeight;
+}
+function openWake(id) { S.wakeOpen = id; renderWakes(); loadWakeOutput(); }
 async function loadWakes() {
   const sid = S.current;
   if (!sid) { S.wakes = []; renderWakes(); return; }
   try { const r = await getJSON(`/api/wakes?session=${encodeURIComponent(sid)}`); if (S.current === sid) { S.wakes = r.wakes; renderWakes(); } } catch {}
 }
 $('#wakeRow')?.addEventListener('click', async e => {
-  const b = e.target.closest('[data-wcancel]'); if (!b) return;
-  try { const r = await postJSON(`/api/wakes/${b.closest('[data-w]').dataset.w}/cancel`, {}); if (r?.asked) toast('Asked the agent to cancel it'); } catch (err) { toast(err.message); }
+  const pill = e.target.closest('[data-wopen]');
+  if (pill) { openWake(S.wakeOpen === pill.dataset.wopen ? null : pill.dataset.wopen); return; }
+  const b = e.target.closest('#wakePop button'), w = S.wakes.find(x => x.id === S.wakeOpen); if (!b || !w) return;
+  if (b.dataset.wcopy) { copyText(w.command, 'the command'); return; }
+  if (b.dataset.wterm) { if (window.Panes?.dock?.focusTerm(w.termId)) openWake(null); else toast('That terminal is closed'); return; }
+  try { const r = await postJSON(`/api/wakes/${w.id}/cancel`, {}); if (r?.asked) toast('Asked the agent to cancel it'); } catch (err) { toast(err.message); }
   loadWakes(); loadSessions();
 });
+document.addEventListener('pointerdown', e => { if (S.wakeOpen && !e.target.closest?.('#wakeRow, #runPop')) openWake(null); }, true);
+// Esc closes the details only: further on it would stop the reply.
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !S.wakeOpen || e.target.closest?.('.xterm') || $('.modal.on, .menu.on')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const id = S.wakeOpen; openWake(null); $$('#wakeStrip .wpill').find(p => p.dataset.wopen === id)?.focus();
+}, true);
+setInterval(() => { if (S.wakeOpen && !document.hidden) { renderWakePop(); loadWakeOutput(); } }, 1000);
 setInterval(() => { if (S.wakes.length && !document.hidden) renderWakes(); }, 5000);
 // A wake-up was set, fired or cancelled somewhere (the built-in MCP server's UI event; panes.js).
 window.onWakeEvent = m => {

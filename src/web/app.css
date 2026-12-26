@@ -1078,10 +1078,10 @@ body.collapsed #thread { padding-top: 52px; }
 .working.waiting > .rundot { display: none; margin: 0 4px; }
 .working.waiting.running > .rundot { display: block; }
 .working.waiting.running > svg { display: none; }
-.runtag { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 20px; padding: 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); font-size: 11.5px; font-weight: 600; }
-.witem.running { padding-left: 6px; }
 @media (prefers-reduced-motion: reduce) { .rundot { animation: none; } }
 #workRuns { display: contents; }
+.working.waiting #workText { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.working.waiting #workText:hover { color: var(--text); }
 .runchip { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 260px; height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: 10px; background: var(--inset); color: var(--text2); font: inherit; font-size: 11.5px; cursor: pointer; }
 .runchip:hover { background: var(--hover); color: var(--text); }
 .runchip > span:not(.gstate) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1101,10 +1101,31 @@ body.collapsed #thread { padding-top: 52px; }
 #runPop .rj i { font-style: normal; color: var(--muted); margin-left: 6px; }
 #runPop .rj em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 #runPop .gstate svg { width: 13px; height: 13px; }
-.working.waiting small { flex-basis: 100%; margin-left: 22px; color: var(--muted); font-size: 11.5px; }
 /* What the session waits to be woken for (wake-ups the agent set). */
-#wakeRow { display: none; flex-direction: column; gap: 4px; margin: 0 0 8px; }
-#wakeRow.on { display: flex; }
+#wakeRow { display: none; position: relative; margin: 0 0 8px; }
+#wakeRow.on { display: block; }
+#wakeStrip { display: flex; flex-wrap: wrap; gap: 6px; }
+.wpill, #wakeStrip .runchip { height: 26px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--border); border-radius: 13px; background: var(--inset); font: 12px var(--sans); }
+.wpill { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: min(340px, 100%); color: var(--text2); cursor: pointer; }
+.wpill:hover, .wpill.open { background: var(--hover); border-color: var(--border2); color: var(--text); }
+.wpill .wic, .wpill .spin, #wakePop .wic, #wakePop .spin { width: 12px; height: 12px; flex: none; color: var(--accentText); }
+.wpill b { font-weight: 600; }
+.wpill.running b { color: var(--ok); }
+.wpill .wl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wpill .wtime { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Its details, over the chat: opening them moves nothing. */
+#wakePop { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 40; width: min(620px, 100%); box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border2); border-radius: var(--pr-radius); background: var(--surface); box-shadow: var(--shadow-lg); font-size: 12.5px; color: var(--text2); }
+#wakePop.on { display: block; }
+#wakePop .wphead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#wakePop .wphead b { font-weight: 600; }
+#wakePop .wphead .wl { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+#wakePop pre { margin: 8px 0 0; padding: 7px 9px; border-radius: var(--pr-radius-sm); background: var(--inset); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
+#wakePop .wpcmd { max-height: 90px; color: var(--text); }
+#wakePop .wpout { max-height: min(220px, 30vh); }
+#wakePop .wpfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+#wakePop .wpmeta { flex: 1 1 160px; color: var(--muted); }
+#wakePop .chip { height: 26px; box-sizing: border-box; cursor: pointer; }
+#wakePop .chip:hover { color: var(--text); }
 /* The new session page has no session: nothing of another session's (what it waits for, its agents, its queue) shows there. */
 body.home #wakeRow, body.home #agentRow, body.home #queueRow { display: none !important; }
 /* Agents running in the session: what each is doing, its tool uses, tokens and time. */
@@ -1211,9 +1232,6 @@ body.home #wakeRow, body.home #agentRow, body.home #queueRow { display: none !im
 .witem .wwho > span { padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; line-height: 17px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .witem .wwho > span.x { color: var(--accentText); border-color: currentColor; }
 .witem .wd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.witem.multi { flex-wrap: wrap; row-gap: 6px; }
-.witem.multi .wd { flex-basis: 0; }
-.witem .wruns { display: flex; flex-wrap: wrap; gap: 4px 6px; flex-basis: 100%; padding: 0 6px 2px 22px; }
 .witem .wd code { font: 11.5px var(--mono); }
 /* A wake-up or check-in: one quiet line like a finished task; the clock shows how it went
    (running, done, failed). Its command and output open below it. */
