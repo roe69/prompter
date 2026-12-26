@@ -3,10 +3,11 @@
 //
 // The renderer draws the tab strip and URL bar and tells us where the page area is (setLayout);
 // we own the actual web contents. Pages run in their own session partition, sandboxed, with no
-// preload and no Node, so a site opened here can't reach Prompter's UI, cookies or server token.
+// Node and no bridge (panePreload.js only draws <datalist> suggestions), so a site opened here can't reach Prompter's UI, cookies or server token.
 
 const { WebContentsView, Menu, clipboard, dialog, session, shell } = require('electron');
 const crypto = require('crypto');
+const path = require('path');
 const { editSection } = require('./contextMenu');
 
 const PARTITION = 'persist:prompter-browser';
@@ -127,7 +128,11 @@ function createBrowserPane({ window, isAppUrl, prefs = () => ({}), devAllowed = 
   function create(url, sc) {
     const id = crypto.randomUUID();
     const view = new WebContentsView({
-      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: true },
+      webPreferences: {
+        partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: true,
+        // InSubFrames: runs the preload in iframes too; they get no Node either (sandbox).
+        preload: path.join(__dirname, 'panePreload.js'), nodeIntegrationInSubFrames: true,
+      },
     });
     const t = { id, view, pendingUrl: url, scope: sc };
     tabs.set(id, t);

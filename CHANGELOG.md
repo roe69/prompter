@@ -4,6 +4,10 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- The suggestions of a text field on a page in the browser pane open under the field, not over the sidebar.
+
 ## [0.1.65]
 
 ### Added

@@ -13,3 +13,4 @@
 - [No AI credit in commits](no-ai-credit-in-commits.md) - no co-author or generated-with lines, and no mention of leaving them out
 - [Mac Developer ID on hold](mac-developer-id-on-hold.md) - signing code stays dormant; no self-signing or key-file store
 - [Drives stay NTFS](drives-stay-ntfs.md) - data drives must stay Windows-readable; speed up within NTFS, never reformat; ntfs3 driver failed on them
+- [Never touch the desktop](never-touch-the-desktop.md) - tests run headless: no windows, focus or prompts on the owner's desktop
