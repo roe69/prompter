@@ -43,7 +43,7 @@
       CM.sep(),
       { id: 'clear', label: 'Clear draft', icon: 'trash', enabled: !!v, run: () => { const old = inp().value; S.cleared = { text: old, att: ATT.list.slice() }; inp().value = ''; autosize(); validateSend(); toast('Draft cleared', { undo: () => { inp().value = old; autosize(); validateSend(); inp().focus(); } }); } },
       { id: 'send', label: 'Send', icon: 'open', accel: 'Enter', enabled: !$('#sendBtn').disabled && !S.runId, run: () => send() },
-      { id: 'sendterm', label: 'Send in terminal', icon: 'terminal', visible: caps().terminal !== false, enabled: !!v.trim() && (!!S.current || !!CFG.newCwd), run: () => { const t = inp().value; inp().value = ''; autosize(); validateSend(); openTerminal({ then: t.trim() }); } },
+      { id: 'sendterm', label: 'Send in terminal', icon: 'terminal', visible: caps().terminal !== false, enabled: !!v.trim() && (!!S.current || !!CFG.newCwd), run: () => { const t = PPaste.expand(inp().value, ATT.list); inp().value = ''; clearAttachments(); autosize(); validateSend(); openTerminal({ then: t.trim() }); } },
     ];
   }
   CM.field('composer', composerExtras);

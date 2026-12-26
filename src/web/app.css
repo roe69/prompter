@@ -255,6 +255,7 @@ body.home #composer .wrap { max-width: 900px; margin: 0 auto; }
 .attchip .aic .i { width: 16px; height: 16px; }
 .attchip .al { font-family: var(--mono, monospace); font-size: 11.5px; color: var(--muted); flex: none; }
 .attchip .an { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attchip.paste { cursor: pointer; }
 .attchip.busy { opacity: .6; }
 .attchip.busy .al::after { content: ' ...'; }
 .attchip .ax { display: inline-flex; border: 0; background: none; padding: 2px; border-radius: 4px; color: var(--muted); cursor: pointer; flex: none; }

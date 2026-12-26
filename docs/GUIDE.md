@@ -215,6 +215,10 @@ in the chat, `/` slash commands, Ctrl+Z / Ctrl+Y undo and redo what you last did
 in the sidebar (favourite, pin, archive, mark inactive or read, rename, delete,
 reorder). On macOS use Cmd.
 
+A large paste shows in the message box as `[pasted 120 lines]`, and a pasted or
+dropped file as `[image-1]`. Backspace removes the whole piece. The agent gets the
+full text; click the chip above the box to see it in the message.
+
 Up in an empty message box recalls your last prompt; Up and Down first move
 through its lines, then to the older or newer prompt.
 

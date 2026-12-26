@@ -4,6 +4,11 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- A large paste shows in the message box as one short piece, like [pasted 120 lines]. The agent still gets the whole text. A click on its chip shows the text in the message.
+- Backspace and Delete remove a whole [image-1] or [pasted 120 lines] at once, with its attachment. Undo brings both back.
+
 ### Fixed
 
 - A message sent right after a reply ends or is stopped stays on screen until its turn starts. It could disappear for a few seconds.

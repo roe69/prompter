@@ -634,4 +634,52 @@ const PSync = (() => {
   }
   return { summary };
 })();
-if (typeof module !== 'undefined') module.exports = Object.assign(PLogic, PDiff, PWait, PLink, { PAgent, PSync, parentsOf });
+// Big pastes and tokens in the message box. A paste of many lines is an attachment of kind 'paste'
+// ({ label: 'pasted 120 lines', text }) shown as one [token]; the message is sent with its text.
+const PPaste = (() => {
+  const LINES = 10, CHARS = 1000;
+  const lines = t => t.replace(/\n+$/, '').split('\n').length;
+  const big = t => t.length > CHARS || lines(t) > LINES;
+  /** The token's words, told apart from the labels already `taken` in the message. */
+  function label(t, taken = []) {
+    const n = lines(t), l = n > LINES ? `pasted ${n.toLocaleString('en-US')} lines` : `pasted ${t.length.toLocaleString('en-US')} characters`;
+    let out = l;
+    for (let i = 2; taken.includes(out); i++) out = `${l} #${i}`;
+    return out;
+  }
+  const make = (text, taken) => ({ kind: 'paste', label: label(text, taken), name: (text.split('\n').find(l => l.trim()) || '').trim().slice(0, 80), text, path: null, url: null });
+  /** The message with each paste's token replaced by its text (in one pass: a text may itself hold a token). */
+  function expand(v, list) {
+    const by = new Map(list.filter(a => a.kind === 'paste').map(a => [`[${a.label}]`, a.text]));
+    return by.size ? v.replace(/\[pasted [^\[\]\n]*\]/g, t => by.has(t) ? by.get(t) : t) : v;
+  }
+  /** The reverse, for a message taken back into the box: `known` texts in it become tokens again. */
+  function fold(body, known, taken = []) {
+    const att = [];
+    for (const k of [...known].sort((a, b) => b.length - a.length)) {
+      const t = [k, k.trim()].find(x => big(x) && body.includes(x)); if (!t) continue;
+      const a = make(t, [...taken, ...att.map(x => x.label)]), i = body.indexOf(t);
+      att.push(a); body = `${body.slice(0, i)}[${a.label}]${body.slice(i + t.length)}`;
+    }
+    return { body, att };
+  }
+  /**
+   * What a delete at the selection a..b must take so that no token is cut in two: [from, to], or
+   * null where the plain delete is right. Behind a file's token its space goes along.
+   */
+  function cut(v, a, b, back, list) {
+    let from = a, to = b, hit = false;
+    for (const x of list) {
+      const tok = `[${x.label}]`;
+      for (let i = v.indexOf(tok); i >= 0; i = v.indexOf(tok, i + tok.length)) {
+        const e = i + tok.length;
+        const on = a !== b ? a < e && b > i && (a > i || b < e)
+          : back ? (a > i && a <= e) || (x.kind !== 'paste' && a === e + 1 && v[e] === ' ') : a >= i && a < e;
+        if (on) { hit = true; from = Math.min(from, i); to = Math.max(to, e); }
+      }
+    }
+    return hit ? [from, to] : null;
+  }
+  return { big, label, make, expand, fold, cut };
+})();
+if (typeof module !== 'undefined') module.exports = Object.assign(PLogic, PDiff, PWait, PLink, { PAgent, PSync, PPaste, parentsOf });

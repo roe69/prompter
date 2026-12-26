@@ -280,3 +280,31 @@ test('mayCommit and madeBy: commits of commands that print no id', () => {
   assert.ok(!H.madeBy(c, 'git commit -qF m', '', { here: true, alone: false }));
   assert.ok(!H.madeBy(c, 'git commit -qF m', '', { here: false, alone: true }));
 });
+
+test('PPaste folds a big paste into a token and puts the text back', () => {
+  const { PPaste } = require('../src/web/helpers.js');
+  const text = Array.from({ length: 12 }, (_, i) => `line ${i} $& [pasted 12 lines]`).join('\n') + '\n';
+  assert.strictEqual(PPaste.big('a\nb'), false);
+  assert.strictEqual(PPaste.big(text), true);
+  const a = PPaste.make(text), b = PPaste.make('x'.repeat(1200)), c = PPaste.make(text + 'z', ['pasted 13 lines']);
+  assert.deepStrictEqual([a.label, b.label, c.label], ['pasted 12 lines', 'pasted 1,200 characters', 'pasted 13 lines #2']);
+  const box = `see [${a.label}] and [${b.label}] [image-1]`, sent = PPaste.expand(box, [a, b]);
+  assert.strictEqual(sent, `see ${text} and ${b.text} [image-1]`);
+  const f = PPaste.fold(sent, [b.text, text]);
+  assert.strictEqual(PPaste.expand(f.body, f.att), sent);
+  assert.strictEqual(f.body, box);
+});
+
+test('PPaste.cut takes whole tokens', () => {
+  const { PPaste } = require('../src/web/helpers.js');
+  const l = [{ kind: 'image', label: 'image-1' }, { kind: 'paste', label: 'pasted 12 lines' }], v = 'a [image-1] b [pasted 12 lines] c';
+  assert.deepStrictEqual(PPaste.cut(v, 11, 11, true, l), [2, 11]);
+  assert.deepStrictEqual(PPaste.cut(v, 12, 12, true, l), [2, 12]);
+  assert.strictEqual(PPaste.cut(v, 13, 13, true, l), null);
+  assert.strictEqual(PPaste.cut(v, 2, 2, true, l), null);
+  assert.deepStrictEqual(PPaste.cut(v, 2, 2, false, l), [2, 11]);
+  assert.deepStrictEqual(PPaste.cut(v, 31, 31, true, l), [14, 31]);
+  assert.strictEqual(PPaste.cut(v, 32, 32, true, l), null);
+  assert.deepStrictEqual(PPaste.cut(v, 5, 20, true, l), [2, 31]);
+  assert.strictEqual(PPaste.cut(v, 0, 33, true, l), null);
+});

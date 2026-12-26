@@ -5486,7 +5486,7 @@ function enterSends() {
 }
 function validateSend() {
   const b = $('#sendBtn');
-  b.disabled = window.Dictation?.busy() || !$('#input').value.trim() || (!S.current && !CFG.newCwd) || ATT.list.some(a => !a.path);
+  b.disabled = window.Dictation?.busy() || !$('#input').value.trim() || (!S.current && !CFG.newCwd) || attPending();
   const held = !b.disabled && !enterSends();
   b.classList.toggle('noenter', held);
   b.title = held ? 'Enter does not send here. Click to send'
@@ -5495,14 +5495,14 @@ function validateSend() {
 // mode: how a message typed while a reply runs goes out (sendNow), else it is queued.
 async function send(mode = null) {
   if (window.Dictation?.busy()) return;
-  if (ATT.list.some(a => !a.path)) { toast('Still adding attachments...'); return; }
+  if (attPending()) { toast('Still adding attachments...'); return; }
   // A queued message looked at with Up is still in the queue: Enter must not queue it twice.
   const text = withAttachments($('#input').value);
   if (!text.trim()) return;
   // Slash commands Prompter runs itself (or in a terminal) go at once, also while a reply runs.
-  const routed = /^\s*\//.test(text) && !ATT.list.length ? routeToTerminal(text) : false;
+  const routed = /^\s*\//.test(text) && ATT.list.every(a => a.kind === 'paste') ? routeToTerminal(text) : false;
   if (routed === 'busy') { toast('That command changes the conversation: send it when the reply has ended'); return; }
-  if (routed) { remember(text); S.hist = null; $('#input').value = ''; autosize(); validateSend(); dropDraft(); return; }
+  if (routed) { remember(text); S.hist = null; $('#input').value = ''; clearAttachments(); autosize(); validateSend(); dropDraft(); return; }
   if (!S.current && !CFG.newCwd) { toggleMenu('folderMenu', true); return; }
   // The reply has ended and its turn is about to (settle): sent as usual once it has, below.
   // Not a turn kept open for its scheduled jobs: it does not end, the message goes into it (queue).
@@ -5523,7 +5523,7 @@ async function send(mode = null) {
   S.dispatching = true;
   const box = $('#input'), raw = box.value, att = ATT.list.slice(), sid = S.current, fresh = !sid;
   remember(text); S.hist = null; S.cleared = null; S.lastTyped = { text: '', att: [] };
-  box.value = ''; ATT.list = []; renderAttachments(); autosize(); validateSend();
+  box.value = ''; ATT.list = []; ATT.gone = []; renderAttachments(); autosize(); validateSend();
   if (fresh) { document.body.classList.remove('home'); thread().innerHTML = ''; }
   closeAssistant();
   const ub = userBubble(text), note = document.createElement('div');
@@ -5644,7 +5644,7 @@ function sendNow(mode = 'now') {
     return;
   }
   if (!S.runId || /^\s*\//.test($('#input').value)) { send(mode); return; }
-  if (ATT.list.some(a => !a.path)) { toast('Still adding attachments...'); return; }
+  if (attPending()) { toast('Still adding attachments...'); return; }
   const text = withAttachments($('#input').value);
   if (!text.trim()) return;
   remember(text); S.hist = null; S.cleared = null; S.lastTyped = { text: '', att: [] };
@@ -5885,11 +5885,11 @@ async function queueAct(e) {
   } catch (err) { toast(err.message); }
 }
 // Put a message (with its <attachments> block) back into the composer as text plus chips.
-function loadComposer(text) {
+function loadComposer(text, taken) {
   clearAttachments();
-  const { body, files } = splitAttachments(text || '');
-  ATT.list = files.map(f => ({ kind: f.kind, label: f.label, name: f.name, path: f.path, url: null }));
-  const inp = $('#input'); inp.value = body; renderAttachments(); autosize(); validateSend();
+  const c = composed(text, taken);
+  ATT.list = c.att;
+  const inp = $('#input'); inp.value = c.text; renderAttachments(); autosize(); validateSend();
   inp.setSelectionRange(inp.value.length, inp.value.length);
 }
 
@@ -5907,7 +5907,7 @@ function saveDraft() {
   if (!draftReady) return;
   const original = window.Dictation?.draft();
   const all = store.get(DRAFT_KEY, {}), k = draftKey(), text = original?.value ?? $('#input').value;
-  const att = ATT.list.filter(a => a.path).map(a => ({ kind: a.kind, label: a.label, name: a.name, path: a.path }));
+  const att = ATT.list.filter(a => a.path || a.kind === 'paste').map(a => ({ kind: a.kind, label: a.label, name: a.name, path: a.path, text: a.text }));
   const inp = $('#input');
   // The caret (or selection) and the scroll position come back with the text.
   if (!text.trim() && !att.length) delete all[k]; else all[k] = { text, att, at: Date.now(), sel: original ? [original.start, original.end, original.scroll] : [inp.selectionStart, inp.selectionEnd, inp.scrollTop] };
@@ -5950,7 +5950,7 @@ async function unqueue(id) {
 function takeBack(text) {
   const inp = $('#input'), had = inp.value.trim() ? inp.value : '';
   const keep = ATT.list.slice();
-  loadComposer(text);
+  loadComposer(text, keep.map(a => a.label));
   if (had) { inp.value = had + '\n\n' + inp.value; ATT.list = [...keep, ...ATT.list]; renderAttachments(); autosize(); validateSend(); }
   saveDraft(); inp.focus();
 }
@@ -5979,8 +5979,7 @@ function dropped(id, text) {
   (S.dropped[S.current] = S.dropped[S.current] || []).push(text);
   const inp = $('#input');
   if (inp.value || ATT.list.length) { toast('Removed from the queue. Up finds it again'); return; }
-  const { body, files } = splitAttachments(text || '');
-  S.cleared = { text: body, att: files.map(f => ({ kind: f.kind, label: f.label, name: f.name, path: f.path, url: null })) };
+  S.cleared = composed(text);
   toast('Removed from the queue. Down brings it back');
 }
 // ---------- prompt history (Up/Down) and restoring a cleared message ----------
@@ -6331,7 +6330,11 @@ $('#input').addEventListener('blur', () => setTimeout(() => { if (!$('#atMenu').
 // Each file is copied into Prompter's attachments folder (src/server/attachments.js) and gets a
 // token like [image-1] at the caret. Deleting the token drops the attachment and vice versa. On
 // send, the tokens' paths are appended in an <attachments> block the agent can open with Read.
-const ATT = { list: [] };
+// A big paste is one too, without a file: its token [pasted 120 lines] becomes the text again on
+// send (PPaste in helpers.js). `gone`: deleted with their token, back when undo brings that back.
+// `pastes`: the texts of the last pastes, to fold them again in a message taken back or recalled.
+const ATT = { list: [], gone: [], pastes: [] };
+const attPending = () => ATT.list.some(a => !a.path && a.kind !== 'paste');
 const ATT_RE = /\n*<attachments>\n[^\n]*\n((?:\[[a-z]+-\d+\]: .+\n?)+)<\/attachments>\s*$/;
 const attKind = (type, name) => /^image\//.test(type) || /\.(png|jpe?g|gif|webp|bmp|svg|heic)$/i.test(name) ? 'image' : /^video\//.test(type) || /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(name) ? 'video'
   : /^audio\//.test(type) ? 'audio' : type === 'application/pdf' || /\.pdf$/i.test(name) ? 'pdf' : 'file';
@@ -6342,8 +6345,9 @@ function splitAttachments(text) {
   const files = m[1].trim().split('\n').map(l => { const x = l.match(/^\[([a-z]+)-(\d+)\]: (.+)$/); return x && { kind: x[1], label: `${x[1]}-${x[2]}`, path: x[3], name: base(x[3]).replace(/^[0-9a-f]{8}-/, '') }; }).filter(Boolean);
   return { body: text.slice(0, m.index), files };
 }
-function withAttachments(text) {
-  const used = ATT.list.filter(a => a.path && text.includes(`[${a.label}]`));
+function withAttachments(raw) {
+  const text = PPaste.expand(raw, ATT.list);
+  const used = ATT.list.filter(a => a.path && raw.includes(`[${a.label}]`));
   if (!used.length) return text;
   // [code-N] entries come from the Code view (addCodeRef): a file, or lines of one as path:first-last.
   const head = used.some(a => a.kind === 'code') ? 'Files attached to this message (open them with the Read tool when you need to see them; a [code-N] entry points at code: a file path, followed by :line or :first-last for the lines meant):' : 'Files attached to this message (open them with the Read tool when you need to see them):';
@@ -6366,8 +6370,14 @@ function addCodeRef({ path, start = null, end = null, note = '' }) {
   renderAttachments(); autosize(); validateSend(); saveDraftSoon();
   return a.label;
 }
+// A message (with its <attachments> block) as the box shows it: tokens in the text, and what they stand for.
+function composed(text, taken = []) {
+  const { body, files } = splitAttachments(text || ''), p = PPaste.fold(body, ATT.pastes, taken);
+  return { text: p.body, att: [...files.map(f => ({ kind: f.kind, label: f.label, name: f.name, path: f.path, url: null })), ...p.att] };
+}
 function attChipHtml(a) {
-  return `<span class="attchip ${a.path ? '' : 'busy'}" data-label="${esc(a.label)}"${a.path ? ` data-path="${esc(a.path)}"` : ''} title="${esc(a.name)}${a.path ? '\n' + esc(a.path) : ''}">${a.url ? `<img src="${esc(a.url)}" alt="">` : `<span class="aic">${icon(attIcon(a.kind))}</span>`}<span class="al">[${esc(a.label)}]</span><span class="an">${esc(a.name)}</span>${a.removable ? `<button class="ax" data-attx="${esc(a.label)}" title="Remove">${icon('x')}</button>` : ''}</span>`;
+  const paste = a.kind === 'paste';
+  return `<span class="attchip ${paste ? 'paste' : a.path ? '' : 'busy'}" data-label="${esc(a.label)}"${a.path ? ` data-path="${esc(a.path)}"` : ''} title="${paste ? 'Show the text in the message' : esc(a.name) + (a.path ? '\n' + esc(a.path) : '')}">${a.url ? `<img src="${esc(a.url)}" alt="">` : `<span class="aic">${icon(attIcon(a.kind))}</span>`}<span class="al">[${esc(a.label)}]</span><span class="an">${esc(a.name)}</span>${a.removable ? `<button class="ax" data-attx="${esc(a.label)}" title="Remove">${icon('x')}</button>` : ''}</span>`;
 }
 // Thread chips: image thumbnails load from the attachments folder; a click opens the file.
 function hydrateAttChips(root) {
@@ -6406,13 +6416,39 @@ function removeAttachment(label) {
   if (inp.value.includes(tok)) inp.value = inp.value.split(tok).join('').replace(/ {2,}/g, ' ');
   renderAttachments(); autosize(); validateSend(); saveDraft();
 }
-function clearAttachments() { for (const a of ATT.list) if (a.url) URL.revokeObjectURL(a.url); ATT.list = []; renderAttachments(); }
-// The user deleted a token from the text: drop its attachment too.
+function clearAttachments() { for (const a of ATT.list) if (a.url) URL.revokeObjectURL(a.url); ATT.list = []; ATT.gone = []; renderAttachments(); }
+// The user deleted a token from the text: drop its attachment too. Undo brings both back.
 function syncAttachments() {
-  const v = $('#input').value, gone = ATT.list.filter(a => !v.includes(`[${a.label}]`));
-  if (!gone.length) return;
-  for (const a of gone) if (a.url) URL.revokeObjectURL(a.url);
-  ATT.list = ATT.list.filter(a => !gone.includes(a)); renderAttachments();
+  const v = $('#input').value, has = a => v.includes(`[${a.label}]`), gone = ATT.list.filter(a => !has(a));
+  const back = ATT.gone.filter(a => has(a) && !ATT.list.some(x => x.label === a.label));
+  if (!gone.length && !back.length) return;
+  for (const a of gone) { if (a.url) URL.revokeObjectURL(a.url); a.url = null; a.loadingPreview = false; }
+  ATT.list = [...ATT.list.filter(has), ...back];
+  ATT.gone = [...ATT.gone.filter(a => !back.includes(a) && !gone.some(x => x.label === a.label)), ...gone];
+  renderAttachments();
+}
+// Backspace and Delete take a whole token (and with it the attachment), never one character of it.
+$('#input').addEventListener('beforeinput', e => {
+  if (!/^delete(Content|Word)(Backward|Forward)$/.test(e.inputType) || !ATT.list.length) return;
+  const inp = e.currentTarget, c = PPaste.cut(inp.value, inp.selectionStart, inp.selectionEnd, e.inputType.endsWith('Backward'), ATT.list);
+  if (!c) return;
+  e.preventDefault(); inp.setSelectionRange(c[0], c[1]); replaceSelection('');
+});
+// Text over the selection, as if typed: undo works and 'input' fires.
+function replaceSelection(text) {
+  const inp = $('#input'); inp.focus();
+  if (text ? document.execCommand('insertText', false, text) : document.execCommand('delete')) return;
+  inp.setRangeText(text, inp.selectionStart, inp.selectionEnd, 'end'); inp.dispatchEvent(new Event('input'));
+}
+function addPaste(text) {
+  const a = PPaste.make(text, [...ATT.list, ...ATT.gone].map(x => x.label));
+  ATT.pastes = [...ATT.pastes.filter(t => t !== text), text].slice(-20);
+  ATT.list.push(a); replaceSelection(`[${a.label}]`); renderAttachments();
+}
+// A click on a paste's chip: its text goes into the message in place of the token.
+function unfoldPaste(a) {
+  const inp = $('#input'), tok = `[${a.label}]`, i = inp.value.indexOf(tok); if (i < 0) return;
+  inp.focus(); inp.setSelectionRange(i, i + tok.length); replaceSelection(a.text);
 }
 function insertToken(tok) {
   const inp = $('#input'), v = inp.value, a = inp.selectionStart ?? v.length, b = inp.selectionEnd ?? a;
@@ -6426,12 +6462,14 @@ async function addAttachments(files) {
     const kind = attKind(f.type || '', f.name || '');
     const n = 1 + Math.max(0, ...ATT.list.filter(a => a.kind === kind).map(a => +a.label.split('-')[1]));
     const a = { kind, label: `${kind}-${n}`, name: f.name || (kind === 'image' ? 'pasted image' : 'pasted file'), path: null, url: kind === 'image' ? URL.createObjectURL(f) : null };
+    ATT.gone = ATT.gone.filter(x => x.label !== a.label);
     ATT.list.push(a); insertToken(`[${a.label}]`);
     renderAttachments(); autosize(); validateSend();
     window.prompter.attachments.save(f).then(r => {
+      a.path = r.path; a.name = r.name;
       if (!ATT.list.includes(a)) return;
-      a.path = r.path; a.name = r.name; renderAttachments(); validateSend(); saveDraft();
-    }).catch(err => { toast(`Couldn't attach ${a.name}: ${err.message}`); removeAttachment(a.label); });
+      renderAttachments(); validateSend(); saveDraft();
+    }).catch(err => { toast(`Couldn't attach ${a.name}: ${err.message}`); ATT.gone = ATT.gone.filter(x => x !== a); if (ATT.list.includes(a)) removeAttachment(a.label); });
   }
   $('#input').focus();
 }
@@ -6439,17 +6477,18 @@ $('#attachRow').addEventListener('click', e => {
   const x = e.target.closest('[data-attx]'); if (x) { e.preventDefault(); removeAttachment(x.dataset.attx); $('#input').focus(); return; }
   const chip = e.target.closest('.attchip'); if (!chip) return;
   const a = ATT.list.find(z => z.label === chip.dataset.label);
+  if (a && a.kind === 'paste') { unfoldPaste(a); return; }
   if (a && a.kind === 'code' && typeof CodeView !== 'undefined' && CodeView) { CodeView.openLocation(a.path); return; }
   if (a && a.kind === 'image' && a.url) openLightbox({ kind: 'image', src: a.url, path: a.path, name: a.name });
 });
 $('#input').addEventListener('paste', e => {
   const dt = e.clipboardData; if (!dt) return;
-  const files = [...dt.files];
-  if (!files.length) return;
+  const files = [...dt.files], t = dt.getData('text/plain');
+  const foldBig = () => { const s = t.replace(/\r\n?/g, '\n'); if (PPaste.big(s)) { e.preventDefault(); addPaste(s); } };
+  if (!files.length) { foldBig(); return; }
   // Rich text from an editor can carry an image rendering of itself; text wins there. A copied
   // file (file manager) or a bare image (screenshot, "Copy image") becomes an attachment.
-  const t = dt.getData('text/plain');
-  if (t.trim() && !/^(file:\/\/|\/|[A-Za-z]:\\)/.test(t.trim())) return;
+  if (t.trim() && !/^(file:\/\/|\/|[A-Za-z]:\\)/.test(t.trim())) { foldBig(); return; }
   e.preventDefault(); addAttachments(files);
 });
 {
