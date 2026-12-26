@@ -528,6 +528,7 @@ function createCompat(def, ctx) {
     sessionMeta: h => metaOf(h),
     transcript(h) { return { meta: metaOf(h), messages: sessions.transcript(sessions.readRecords(h)), cost: sessions.sessionCost(h, priceFor, replyUsd) }; },
     sessionCost: h => sessions.sessionCost(h, priceFor, replyUsd),
+    hasPrice: m => !!priceFor(m, Date.now()),
     // Context use, from the transcript alone (no request): see sessions.contextUsage for what is
     // counted and what is estimated. A session from before windows were recorded gets today's.
     sessionUsage(h) {

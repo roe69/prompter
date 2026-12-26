@@ -31,7 +31,7 @@ const prompts = require('./prompts');
 const settings = require('./settings');
 const { createPlan } = require('./plan');
 const { flagList } = require('./flags');
-const { priceTable } = require('./prices');
+const { priceTable, priceFor } = require('./prices');
 const { FAST_TIER } = require('./models');
 const { checkEnv } = require('../runOptions');
 const crypto = require('crypto');
@@ -211,6 +211,7 @@ module.exports = {
         { key: 'web_search', label: 'Web search', kind: 'options', options: ['disabled', 'cached', 'indexed', 'live'] },
       ] },
       priceTable,
+      hasPrice: m => !!priceFor(m),
       permissionModes: PERMISSION_MODES,
       defaultPermissionMode: DEFAULT_MODE,
       efforts: EFFORTS,

@@ -139,6 +139,7 @@
  * @property {string} [modelIdPattern]     Regular expression (named groups family, major, minor, long) that reads its model IDs.
  * @property {{dir:string, chats:(home:string) => {id:string,file:string}[], own?:(home:string) => {file:string,record:Object|null}}} [statsSource]  Its folder in a user's home, for the lifetime stats of other user folders.
  * @property {() => Object} [priceTable]   USD per million tokens by model ID, for estimates in the lifetime stats.
+ * @property {(model:string) => boolean} [hasPrice]  Whether a model has a price now: the lifetime stats count a chat again when one it lacked arrives.
  * @property {(h:any) => {byModel:Object, byDay?:Object}} [sessionStats]  A chat's tokens per model for the lifetime stats, for a provider without sessionCost.
  * @property {string[]} [efforts]          Reasoning effort levels (capability `effort`).
  * @property {SettingsField[]} [settingsFields]

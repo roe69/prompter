@@ -27,3 +27,11 @@ test('session cost counts the chat, its subagents and its workflow agents, each 
   assert.deepStrictEqual([c.parts.workflows.files, c.parts.workflows.runs, c.parts.workflows.usd, c.parts.workflows.inp], [2, 1, 3, 2e6]);
   assert.strictEqual(c.byModel.m.replies, 4);
 });
+
+test('a reply of a model without a price keeps its tokens', () => {
+  const file = path.join(cfg, 'u.jsonl');
+  fs.writeFileSync(file, reply('a', 100, 20).replace('"model":"m"', '"model":"new"'));
+  const c = sessionCost(file), day = Object.values(c.byDay)[0];
+  assert.deepStrictEqual(c.byModel.new, { usd: 0, replies: 1, inp: 100, out: 20, cr: 0, cw: 0, priced: false });
+  assert.deepStrictEqual([day.new.inp, day.new.out, c.total, c.unpriced], [100, 20, 0, ['new']]);
+});

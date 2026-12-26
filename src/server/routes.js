@@ -248,7 +248,7 @@ function createRouter(ctx) {
     if (t) stats.turn(p.id, Date.now() - t.at);
     if (!usageFn(p)) return;
     (async () => {
-      try { const h = p.findSession(ev.sessionId), c = h && await usageOf(p, h); if (c && c.byModel) stats.record(p.id, ev.sessionId, c.byModel, { byDay: c.byDay }); } catch {}
+      try { const h = p.findSession(ev.sessionId), c = h && await usageOf(p, h); if (c && c.byModel) stats.record(p.id, ev.sessionId, c.byModel, { byDay: c.byDay, hasPrice: p.hasPrice }); } catch {}
     })();
   }
   // A chat's figures for the statistics: its whole record is read, so off the main thread where
@@ -266,7 +266,7 @@ function createRouter(ctx) {
   // its chats there, a count of its own); the chats are read with the provider's own reader.
   const statsSources = () => {
     const out = {};
-    for (const pr of providers.list) { const src = pr.statsSource, read = usageFn(pr); if (src && typeof src.chats === 'function' && read) out[pr.id] = { dir: src.dir, chats: src.chats, own: src.own, read: h => usageOf(pr, h) }; }
+    for (const pr of providers.list) { const src = pr.statsSource, read = usageFn(pr); if (src && typeof src.chats === 'function' && read) out[pr.id] = { dir: src.dir, chats: src.chats, own: src.own, hasPrice: pr.hasPrice, read: h => usageOf(pr, h) }; }
     return out;
   };
   const ownCountFiles = () => Object.values(statsSources()).filter(x => x.own).map(x => { try { return x.own(os.homedir()).file; } catch { return null; } }).filter(Boolean);

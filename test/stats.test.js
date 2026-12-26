@@ -190,3 +190,25 @@ test('a stats file from before workflow agents were counted gets its chats count
   s.flush();
   assert.strictEqual(createStats({ dataDir: dir }).counted('claude', 'x', 0), true); // revision kept: not reset again
 });
+
+test('stats: a chat counted before its model had a price is counted again once it has one', async () => {
+  let price = false, reads = 0;
+  const p = { id: 'p', listSessions: () => [{ id: 'a', mtime: 5 }], findSession: id => id, hasPrice: () => price,
+    sessionCost: () => { reads++; return { byModel: { m: { ...by(price ? 7 : 0, 3, 10, 20), priced: price } } }; } };
+  const s = createStats({}), run = () => sweep(s, () => [p], { pause: async () => {} });
+  await run(); await run();
+  assert.deepStrictEqual([reads, s.summary().total.usd, s.summary().total.tokens], [1, 0, 30]);
+  price = true;
+  await run(); await run();
+  assert.deepStrictEqual([reads, s.summary().total.usd, s.summary().total.tokens, s.summary().total.replies], [2, 7, 30, 3]);
+});
+
+test('stats: a file from before that rule has its chats without cost counted again', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pstats-'));
+  const zero = [3, 0, 0, 0, 0, 0], paid = [1, 1, 1, 0, 0, 5e6];
+  fs.writeFileSync(path.join(dir, 'stats.json'), JSON.stringify({ v: 2, r: 1, d: { '2026-12-01': { 'p\tm': zero, 'p\tn': paid } }, s: { 'p\ta': [5, { m: zero }, { '2026-12-01': { m: zero } }], 'p\tb': [5, { n: paid }, { '2026-12-01': { n: paid } }] } }));
+  const s = createStats({ dataDir: dir });
+  assert.deepStrictEqual([s.counted('p', 'a', 5), s.counted('p', 'b', 5)], [false, true]);
+  s.record('p', 'a', { m: by(2, 3, 10, 10) }, { mtime: 5, byDay: { '2026-12-01': { m: by(2, 3, 10, 10) } } });
+  assert.deepStrictEqual([s.summary().total.usd, s.summary().total.replies], [7, 4]);
+});

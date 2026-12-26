@@ -9,7 +9,7 @@ const bin = require('./bin');
 const { cleanEnv, scrubEnv } = require('./env');
 const transcripts = require('./transcripts');
 const { forkSession, exportMarkdown } = require('./fork');
-const { sessionCost } = require('./costs');
+const { sessionCost, hasPrice } = require('./costs');
 const { capturedPrompts, sessionPrompt, ENTRY_LABEL } = require('./prompts');
 const { claudeControl, getCatalog, invalidateCatalog } = require('./control');
 const { getFlags } = require('./flags');
@@ -99,6 +99,7 @@ module.exports = {
       ] },
       statsSource,
       priceTable: () => priceTable(),
+      hasPrice,
 
       async detect() {
         const l = bin.resolveLauncher(true);

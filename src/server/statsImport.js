@@ -42,7 +42,7 @@ function otherHomes({ dirs = [], platform = process.platform, mounts = ['/mnt', 
  * @param {Object} o
  * @param {Object} o.stats                      createStats()
  * @param {string[]} o.homes
- * @param {Object<string, { chats:(home:string) => {id:string,file:string}[], read:(file:string) => {byModel:Object, byDay?:Object}, own?:(home:string) => {file:string, record:Object|null} }>} o.sources  per provider id
+ * @param {Object<string, { chats:(home:string) => {id:string,file:string}[], read:(file:string) => {byModel:Object, byDay?:Object}, own?:(home:string) => {file:string, record:Object|null}, hasPrice?:(model:string) => boolean }>} o.sources  per provider id
  * @param {(providerId:string, id:string) => boolean} [o.local]  the chat is one of this user's too (counted there)
  * @param {(done:number, total:number) => void} [o.progress]
  */
@@ -57,7 +57,7 @@ async function sweepHomes({ stats, homes, sources, local = () => false, progress
         if (local(pid, c.id)) continue;
         listed.add(pre + c.id);
         const mtime = mtimeOf(c.file);
-        if (!stats.counted(pid, pre + c.id, mtime)) todo.push({ pid, id: pre + c.id, file: c.file, mtime });
+        if (!stats.counted(pid, pre + c.id, mtime, src.hasPrice)) todo.push({ pid, id: pre + c.id, file: c.file, mtime });
       }
       // A chat that is gone from a folder that is still there is forgotten (its figures stay).
       if (chats.length) stats.forget(pid, id => id.startsWith(pre) && !listed.has(id));
@@ -69,7 +69,7 @@ async function sweepHomes({ stats, homes, sources, local = () => false, progress
     progress(done++, todo.length);
     try {
       const u = await sources[c.pid].read(c.file); // may be read off the main thread (routes.js usageOf)
-      if (u && u.byModel && stats.record(c.pid, c.id, u.byModel, { at: c.mtime || Date.now(), mtime: c.mtime, byDay: u.byDay })) n++;
+      if (u && u.byModel && stats.record(c.pid, c.id, u.byModel, { at: c.mtime || Date.now(), mtime: c.mtime, byDay: u.byDay, hasPrice: sources[c.pid].hasPrice })) n++;
     } catch {}
     await pause();
   }

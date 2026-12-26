@@ -4,7 +4,7 @@
 // Kept as counters, not as a log, in one small file (<dataDir>/stats.json, compact JSON):
 //   d   per day:   { "2026-12-03": { "<provider>\t<model>": [replies, in, out, cacheRead, cacheWrite, microUsd] } }
 //       every day is kept: a row per day and model is a few dozen bytes
-//   s   per chat:  { "<provider>\t<sessionId>": [mtime, { "<model>": [the same six figures] }, { "<day>": { "<model>": [...] } }] }
+//   s   per chat:  { "<provider>\t<sessionId>": [mtime, { "<model>": [the same six figures] }, { "<day>": { "<model>": [...] } }, [models without a price then]?] }
 //   x   other records of a CLI, kept as read: { "<file>": the CLI's own count, cut down (statsImport.js) }
 //   t   per provider: [turns, seconds worked]
 //   r   counting revision: raising it makes the next sweep count every chat again (by difference)
@@ -38,7 +38,7 @@ const toRow = b => [int(b.replies), int(b.inp), int(b.out), int(b.cr), int(b.cw)
 
 function createStats({ dataDir = null, now = Date.now } = {}) {
   const file = dataDir ? path.join(dataDir, 'stats.json') : null;
-  let st = { v: 2, r: 1, since: now(), d: {}, m: {}, s: {}, t: {}, p: {}, x: {} };
+  let st = { v: 2, r: 2, since: now(), d: {}, m: {}, s: {}, t: {}, p: {}, x: {} };
   let timer = null, dirty = false;
   if (file) {
     try {
@@ -50,7 +50,10 @@ function createStats({ dataDir = null, now = Date.now } = {}) {
       // r: counting revision. Below 1, Claude chats were counted without their workflow agents'
       // transcripts: forget when each chat was counted so the next sweep adds what was missed.
       if (j && j.v === 2 && !(j.r >= 1)) { for (const e of Object.values(st.s)) if (Array.isArray(e)) e[0] = 0; dirty = true; }
-      st.r = 1;
+      // Below 2, a chat counted before its model had a price stayed without cost (Claude: without
+      // tokens too): count those again.
+      if (j && j.v === 2 && !(j.r >= 2)) { for (const e of Object.values(st.s)) if (Array.isArray(e) && Object.values(e[1] || {}).some(r => r[0] && !r[5])) e[0] = 0; dirty = true; }
+      st.r = 2;
     } catch {}
   }
   function flush() {
@@ -64,9 +67,11 @@ function createStats({ dataDir = null, now = Date.now } = {}) {
   /**
    * Count a chat: `byModel` is everything it used so far (a provider's sessionCost().byModel).
    * Only what was not counted before is added, to the day of `at`.
+   * `hasPrice` (the provider's): the models without a price are kept with the chat, and it is
+   * counted again once one of them has got one (`counted`).
    * @returns {boolean} whether anything was new.
    */
-  function record(providerId, sessionId, byModel, { at = now(), mtime = at, byDay = null } = {}) {
+  function record(providerId, sessionId, byModel, { at = now(), mtime = at, byDay = null, hasPrice = null } = {}) {
     if (!providerId || !sessionId || !byModel) return false;
     const key = providerId + SEP + sessionId, e = st.s[key];
     const hadDays = (e && e[2]) || {};
@@ -92,8 +97,9 @@ function createStats({ dataDir = null, now = Date.now } = {}) {
       if (curDays[dayKey] && curDays[dayKey][model]) continue;
       (curDays[dayKey] || (curDays[dayKey] = {}))[model] = old; add(totals[model] || (totals[model] = row()), old);
     }
-    if (!any && e && e[0] === mtime) return false;
-    st.s[key] = [mtime, totals, curDays];
+    const waiting = hasPrice ? Object.keys(byModel).filter(m => byModel[m].priced === false && !hasPrice(m)) : [];
+    if (!any && e && e[0] === mtime && String(e[3] || '') === String(waiting)) return false;
+    st.s[key] = waiting.length ? [mtime, totals, curDays, waiting] : [mtime, totals, curDays];
     touch();
     return any;
   }
@@ -126,8 +132,8 @@ function createStats({ dataDir = null, now = Date.now } = {}) {
     if (value == null) { if (st.x[key]) { delete st.x[key]; touch(); } return; }
     if (JSON.stringify(st.x[key]) !== JSON.stringify(value)) { st.x[key] = value; touch(); }
   }
-  /** Whether a chat last changed at `mtime` is counted already (the sweep skips it). */
-  const counted = (providerId, sessionId, mtime) => { const e = st.s[providerId + SEP + sessionId]; return !!e && e[0] === mtime; };
+  /** Whether a chat last changed at `mtime` is counted already (the sweep skips it): not when a model it waits on has a price now. */
+  const counted = (providerId, sessionId, mtime, hasPrice = null) => { const e = st.s[providerId + SEP + sessionId]; return !!e && e[0] === mtime && !(hasPrice && e[3] && e[3].some(m => hasPrice(m))); };
   /** Drop the per-chat rows of chats that are gone; their figures stay in the totals. */
   function forget(providerId, gone) {
     for (const k of Object.keys(st.s)) if (k.startsWith(providerId + SEP) && gone(k.slice(providerId.length + 1))) { delete st.s[k]; touch(); }
@@ -222,14 +228,14 @@ async function sweep(stats, providers, { pause = () => new Promise(r => setImmed
     const usage = usageFn(p);
     if (!usage || typeof p.listSessions !== 'function') continue;
     let list = []; try { list = p.listSessions(100000); } catch { continue; }
-    total += list.filter(s => s && s.id && !stats.counted(p.id, s.id, s.mtime)).length;
+    total += list.filter(s => s && s.id && !stats.counted(p.id, s.id, s.mtime, p.hasPrice)).length;
     for (const s of list) {
-      if (!s || !s.id || stats.counted(p.id, s.id, s.mtime)) continue;
+      if (!s || !s.id || stats.counted(p.id, s.id, s.mtime, p.hasPrice)) continue;
       progress(done++, total);
       try {
         const h = p.findSession(s.id);
         const c = h && (read ? await read(p, h) : usage(h)); // read: the same figures, got without blocking (routes.js usageOf)
-        if (c && c.byModel && stats.record(p.id, s.id, c.byModel, { at: s.mtime || Date.now(), mtime: s.mtime, byDay: c.byDay })) n++;
+        if (c && c.byModel && stats.record(p.id, s.id, c.byModel, { at: s.mtime || Date.now(), mtime: s.mtime, byDay: c.byDay, hasPrice: p.hasPrice })) n++;
       } catch {}
       await pause();
     }

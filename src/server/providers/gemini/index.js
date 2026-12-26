@@ -28,7 +28,7 @@ const { acpArgs, settingArgs, turnArgs, runDefaults, compressAt, memoryDir, syst
 const { flagList } = require('./flags');
 const settingsFile = require('./settings');
 const { contextUsage, contextWindowOf } = require('./sessions');
-const { priceTable } = require('./costs');
+const { priceTable, priceFor } = require('./costs');
 const { checkEnv } = require('../runOptions');
 const instructionSets = require('../../instructions');
 const { createTurnParser } = require('./stream');
@@ -248,6 +248,7 @@ module.exports = {
         { key: 'general.vimMode', label: 'Vim mode', kind: 'boolean' },
       ] },
       priceTable,
+      hasPrice: m => !!priceFor(m),
       // No `compact` (see `missing`): what the window offers instead is typing the CLI's own
       // command into the Terminal view. The CLI does compact by itself once the context is half
       // full (chatCompressionService.ts).

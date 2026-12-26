@@ -38,6 +38,10 @@ lifetime counters (kept by Prompter).
 - Workflow agents write to `<session>/subagents/workflows/<run>/agent-*.jsonl`, a level below the subagents: a
   reader of `subagents/` must descend. Counting more of a chat than before: raise `r` in `stats.js` so the sweep
   counts old chats again.
+- A new model has replies before it has a price: `sessionCost` must keep the tokens and mark `priced: false`, and the
+  provider needs `hasPrice(model)`, so `counted` lets the chat be read again once the price is there.
+- "My $N chat is not in the stats": Stats has no list per chat. Its cost is split over days and over the models of its
+  subagents; its row in `s` of `stats.json` has the whole.
 - A deleted chat keeps its figures in the totals: do not "fix" that.
 - `S.plan` and `S.limits` in `app.js` belong to the open chat's provider: every load checks `provId()` is unchanged
   before storing, and the plan cache is per provider (`provCache('planCache')`). Without that, Codex figures show
