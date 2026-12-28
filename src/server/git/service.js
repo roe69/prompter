@@ -263,7 +263,7 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
     forgetSummary(repo);
     const prev = locks.get(repo) || Promise.resolve();
     const next = prev.catch(() => {}).then(fn);
-    locks.set(repo, next.finally(() => { forgetSummary(repo); if (locks.get(repo) === next) locks.delete(repo); }).catch(() => {}));
+    locks.set(repo, next.finally(() => { forgetSummary(repo); staleStatus(repo); if (locks.get(repo) === next) locks.delete(repo); }).catch(() => {}));
     return next;
   }
 
@@ -566,6 +566,8 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
   //     whenever the real index changed (a commit, a stage, a checkout), the watcher was restarted
   //     or overflowed, or FSM_PRIME_MS passed. The journal is reset before that status starts, so a
   //     change made during it is reported next time.
+  //   - After a commit, a discard or a checkout the real index is HEAD's tree again: then the copy is
+  //     moved to HEAD (read-tree -m -i keeps what it knows of every other file) and no walk is needed.
   //   - Later statuses get the same token back and every path changed since the prime (the hook
   //     never moves the token: git only saves a new one when it writes the index for another reason).
   //   - Tracked files inside ignored folders are not watched: they are named in every answer.
@@ -594,9 +596,18 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
     const priv = path.join(fsmDir, key + '.index'), answer = path.join(fsmDir, key + '.answer');
     let f = fsm.get(repo);
     const j = e.w.journal();
-    const prime = !f || f.w !== e.w || f.real !== real || j.all || Date.now() - f.at > FSM_PRIME_MS || !fs.existsSync(priv);
+    let prime = !f || f.w !== e.w || j.all || Date.now() - f.at > FSM_PRIME_MS || !fs.existsSync(priv);
     const cfg = ['-c', `core.fsmonitor=${fsmHook}`, '-c', 'core.fsmonitorHookVersion=2', '-c', 'core.untrackedCache=true', '-c', 'status.showUntrackedFiles=all'];
     const args = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'];
+    const listExtra = () => out(repo, ['ls-files', '-z', '--cached', '--ignored', '--exclude-standard'], { timeout: 60000, walk: 'low' }).then(o => o.split('\0').filter(Boolean));
+    // Without --no-optional-locks: these write the private index (its own lock, not the real one's).
+    const onCopy = (a, o = {}) => run('git', ['-c', 'core.quotepath=false', '-c', 'color.ui=false', ...gitConfigFor(repo), ...cfg, ...a],
+      { cwd: repo, timeout: 60000, ...o, env: { ...(gitEnv ? gitEnv() : {}), GIT_INDEX_FILE: priv, PFSM_TOKEN: f.token, PFSM_ANSWER: answer } });
+    let moved = false;
+    if (!prime && f.real !== real) {
+      moved = await indexIsHead(repo) && await onCopy(['read-tree', '-m', '-i', 'HEAD']).then(() => true, () => false);
+      if (moved) f.real = real; else prime = true;
+    }
     if (prime) {
       f = { w: e.w, token: `prompter-${process.pid}-${Date.now()}-${++fsmSeq}`, real, at: Date.now(), extra: null };
       fsm.set(repo, f);
@@ -606,24 +617,33 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
       // Tracked files under ignored folders (the watcher does not look there): a walk of its own
       // (1.7 s), so after this status, not before it; the next one waits for it.
       const ff = f;
-      setImmediate(() => { ff.extra = out(repo, ['ls-files', '-z', '--cached', '--ignored', '--exclude-standard'], { timeout: 60000, walk: 'low' }).then(o => o.split('\0').filter(Boolean)); ff.extra.catch(() => {}); });
-      // Without --no-optional-locks: this one writes the private index (its own lock, not the real one's).
-      const r = await run('git', ['-c', 'core.quotepath=false', '-c', 'color.ui=false', ...gitConfigFor(repo), ...cfg, ...args],
-        { cwd: repo, timeout: 60000, walk: 'high', env: { ...(gitEnv ? gitEnv() : {}), GIT_INDEX_FILE: priv, PFSM_TOKEN: f.token, PFSM_ANSWER: answer } });
-      return r.stdout;
+      setImmediate(() => { ff.extra = listExtra(); ff.extra.catch(() => {}); });
+      return (await onCopy(args, { walk: 'high' })).stdout;
     }
     let extra; try { extra = await f.extra; } catch { return null; }
     if (!extra) return null;
     await fs.promises.writeFile(answer, [f.token, ...j.paths, ...extra].join('\0') + '\0');
+    if (moved) {
+      // Writes the copy, so the files that moved are compared by content only this once.
+      const ff = f, r = await onCopy(args, { walk: 'high' });
+      listExtra().then(l => { ff.extra = Promise.resolve(l); }, () => {}); // the new HEAD may track others
+      return r.stdout;
+    }
     return out(repo, [...cfg, ...args], { timeout: 60000, walk: 'high', env: { GIT_INDEX_FILE: priv, PFSM_TOKEN: f.token, PFSM_ANSWER: answer } });
   }
 
   // Callers asking at the same time (the view opening, a change notice, a poll) share one git status.
   const statusRuns = new Map(); // repo -> Promise<stdout>
+  const statusOld = new Map(); // repo -> a status that started before a change of ours ended: waited for, never shared
+  function staleStatus(repo) {
+    const p = statusRuns.get(repo); if (!p) return;
+    statusRuns.delete(repo); statusOld.set(repo, p);
+    p.catch(() => {}).then(() => { if (statusOld.get(repo) === p) statusOld.delete(repo); });
+  }
   function statusRaw(repo) {
     let p = statusRuns.get(repo);
     if (!p) {
-      p = statusFsm(repo).catch(() => null).then(raw => raw != null ? raw : out(repo, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], { timeout: 60000, walk: 'high' }));
+      p = Promise.resolve(statusOld.get(repo)).catch(() => {}).then(() => statusFsm(repo)).catch(() => null).then(raw => raw != null ? raw : out(repo, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], { timeout: 60000, walk: 'high' }));
       statusRuns.set(repo, p);
       p.finally(() => { if (statusRuns.get(repo) === p) statusRuns.delete(repo); }).catch(() => {});
     }
@@ -657,7 +677,30 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
     }
     const paths = origPath ? [rel(repo, origPath), p] : [p];
     const args = (await hasHead(repo)) ? ['diff', '--no-ext-diff', '-M', 'HEAD', '--', ...paths] : ['diff', '--no-ext-diff', '--cached', '--', ...paths];
-    return shapeDiff(await out(repo, args));
+    return shapeDiff(await out(repo, args, LITERAL));
+  }
+
+  // Paths are names, not patterns: "[x].txt" must not take "x.txt" along.
+  const LITERAL = { env: { GIT_LITERAL_PATHSPECS: '1' } };
+  /** Nothing is staged: the index holds HEAD's tree. Reads no working file. */
+  async function indexIsHead(repo) {
+    return (await git(repo, ['diff-index', '--cached', '--quiet', 'HEAD', '--'], { okCodes: [0, 1, 128] })).code === 0;
+  }
+  /**
+   * The status entries of `paths`, by path. git looks only at those files, not at the whole tree
+   * (seconds on a slow drive). The whole tree is read when one is missing, or staged as new: it may
+   * be the new name of a renamed file, which git only sees with the old one beside it.
+   */
+  async function statusOf(repo, paths) {
+    const args = ['status', '--porcelain=v2', '-z', '--untracked-files=all'], map = new Map();
+    const read = async (more, o) => { for (const f of P.parseStatusV2(await out(repo, [...args, ...more], { timeout: 60000, ...o })).files) map.set(f.path, f); };
+    if (paths.length <= 2000) {
+      for (let i = 0; i < paths.length; i += 200) await read(['--', ...paths.slice(i, i + 200)], LITERAL);
+      if (paths.every(p => map.has(p) && map.get(p).index !== 'added')) return map;
+      map.clear();
+    }
+    await read([], { walk: 'high' });
+    return map;
   }
 
   async function commit(repoPath, b) {
@@ -668,8 +711,7 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
     const description = String(b.description || '').replace(/\0/g, '').slice(0, 100000).trim();
     if (!Array.isArray(b.files) || !b.files.length || b.files.length > 20000) throw bad('choose at least one file to commit');
     return exclusive(repo, async () => {
-      const st = P.parseStatusV2(await out(repo, ['status', '--porcelain=v2', '-z', '--untracked-files=all'], { timeout: 60000 }));
-      const byPath = new Map(st.files.map(f => [f.path, f]));
+      const byPath = await statusOf(repo, b.files.map(f => rel(repo, f && f.path)));
       const whole = [], partial = [];
       for (const f of b.files) {
         const p = rel(repo, f && f.path);
@@ -681,15 +723,16 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
       const head = await hasHead(repo);
       // Start from HEAD, then stage exactly what was chosen (as GitHub Desktop does). The pathspec
       // form keeps an in-progress merge's state.
-      if (head) await git(repo, ['reset', '-q', '--', '.']);
+      // Nothing staged: nothing to reset (a reset looks at every file).
+      if (head) { if (!(await indexIsHead(repo))) await git(repo, ['reset', '-q', '--', '.']); }
       else await git(repo, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.']);
-      for (let i = 0; i < whole.length; i += 200) await git(repo, ['add', '-A', '--', ...whole.slice(i, i + 200)]);
+      for (let i = 0; i < whole.length; i += 200) await git(repo, ['add', '-A', '--', ...whole.slice(i, i + 200)], LITERAL);
       for (const f of partial) {
         if (!f.hunks.length) continue;
-        const d = P.parseDiff(await out(repo, ['diff', '--no-ext-diff', '--', f.path]))[0];
-        if (!d || d.binary) { await git(repo, ['add', '--', f.path]); continue; }
+        const d = P.parseDiff(await out(repo, ['diff', '--no-ext-diff', '--', f.path], LITERAL))[0];
+        if (!d || d.binary) { await git(repo, ['add', '--', f.path], LITERAL); continue; }
         const keep = f.hunks.filter(i => i >= 0 && i < d.hunks.length);
-        if (keep.length === d.hunks.length) { await git(repo, ['add', '--', f.path]); continue; }
+        if (keep.length === d.hunks.length) { await git(repo, ['add', '--', f.path], LITERAL); continue; }
         await git(repo, ['apply', '--cached', '--whitespace=nowarn', '-'], { input: P.buildPartialPatch(d, keep) });
       }
       const msg = summaryLine + (description ? '\n\n' + description : '') + '\n';
@@ -704,24 +747,24 @@ function createGitService({ dataDir, sessionFolders = () => [], gitEnv = null })
     const repo = known(repoPath);
     if (!Array.isArray(files) || !files.length || files.length > 5000) throw bad('choose files to discard');
     return exclusive(repo, async () => {
-      const st = P.parseStatusV2(await out(repo, ['status', '--porcelain=v2', '-z', '--untracked-files=all'], { timeout: 60000 }));
-      const byPath = new Map(st.files.map(f => [f.path, f]));
-      const list = files.map(f => byPath.get(rel(repo, typeof f === 'string' ? f : f && f.path))).filter(Boolean);
+      const paths = files.map(f => rel(repo, typeof f === 'string' ? f : f && f.path));
+      const byPath = await statusOf(repo, paths);
+      const list = paths.map(p => byPath.get(p)).filter(Boolean);
       if (!list.length) return { discarded: 0, backup: null };
       const backup = trashDir();
       for (const f of list) {
         const src = path.join(repo, f.path);
-        try { if (fs.statSync(src).isFile()) { const dst = path.join(backup, f.path); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst); } } catch {}
+        try { if ((await fsp.stat(src)).isFile()) { const dst = path.join(backup, f.path); await fsp.mkdir(path.dirname(dst), { recursive: true }); await fsp.copyFile(src, dst); } } catch {}
       }
       const head = await hasHead(repo);
       const untracked = list.filter(f => f.untracked).map(f => f.path);
       const tracked = list.filter(f => !f.untracked).flatMap(f => (f.origPath ? [f.origPath, f.path] : [f.path]));
       for (let i = 0; i < tracked.length; i += 200) {
         const chunk = tracked.slice(i, i + 200);
-        if (head) await git(repo, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...chunk]);
-        else { await git(repo, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...chunk]); for (const p of chunk) fs.rmSync(path.join(repo, p), { force: true }); }
+        if (head) await git(repo, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...chunk], LITERAL);
+        else { await git(repo, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...chunk], LITERAL); for (const p of chunk) fs.rmSync(path.join(repo, p), { force: true }); }
       }
-      for (const p of untracked) fs.rmSync(path.join(repo, p), { force: true, recursive: true });
+      for (const p of untracked) await fsp.rm(path.join(repo, p), { force: true, recursive: true });
       return { discarded: list.length, backup };
     });
   }

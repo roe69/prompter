@@ -562,6 +562,23 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
   }
   // How long the last status took: big working trees (thousands of changed files) are polled less often.
   let statusMs = 0, statusInflight = null, statusEnd = 0;
+  // A commit or discard of ours: no status is asked for while it runs (it would show it half done and
+  // slow it down), and one asked for before it ended is dropped (`opGen`), so rows do not come back.
+  const changing = new Map(), opGen = new Map(); // repo -> how many run; repo -> how many started or ended
+  function changeRuns(repo, by) {
+    const n = (changing.get(repo) || 0) + by;
+    if (n > 0) changing.set(repo, n); else changing.delete(repo);
+    opGen.set(repo, (opGen.get(repo) || 0) + 1);
+  }
+  /** The list as it is after a commit (`sha`) or discard of `paths`, drawn before git is asked again. */
+  function predict(repo, paths, sha) {
+    const st = repo === G.repo ? G : repoCache.get(repo);
+    if (!st || !st.status) return;
+    const gone = new Set(paths), was = st.status, branch = { ...was.branch };
+    if (sha) { branch.oid = sha; if (branch.upstream) branch.ahead = (branch.ahead || 0) + 1; }
+    const next = { ...was, branch, files: was.files.filter(f => !gone.has(f.path)), state: sha && was.state === 'merging' ? null : was.state, sig: null };
+    if (st === G) applyStatus(next); else st.status = next;
+  }
   /**
    * Fetch the status again. `diff: false` skips reloading the open diff when nothing changed
    * (a change notice that didn't touch the selected file); `warm` is a status request already
@@ -571,6 +588,8 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     const repo = G.repo;
     if (!repo || !(gitOn() || repo === primed)) return;
     if (quiet && statusInflight === repo) return;
+    if (changing.has(repo)) return; // refreshed when it ends
+    const gen = opGen.get(repo);
     statusInflight = repo;
     const t0 = performance.now();
     // The history does not wait for the status (a big tree takes seconds); reloaded after it if the branch moved.
@@ -578,7 +597,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
     try {
       let s = warm ? await warm.catch(() => null) : null;
       if (!s) s = await api('status', { repo, since: G.status?.stale ? null : G.status?.sig });
-      if (G.repo !== repo) return;
+      if (G.repo !== repo || opGen.get(repo) !== gen) return;
       if (!warm) statusMs = performance.now() - t0;
       if (G.fetchedAt !== s.fetchedAt) { if (G.fetchedAt != null) G.hist.stale = true; G.fetchedAt = s.fetchedAt; renderToolbar(); }
       if (s.unchanged || (s.sig && s.sig === G.status?.sig && !G.status.stale)) { if (diff && G.tab === 'changes' && G.sel) loadDiff(true); }
@@ -1187,6 +1206,7 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
       return off && off.size ? { path: f.path, hunks: [...Array(G.hunkCount.get(f.path) || 0).keys()].filter(i => !off.has(i)) } : { path: f.path };
     });
     btn.disabled = true; btn.dataset.busy = '1'; btn.textContent = 'Committing...';
+    changeRuns(repo, 1);
     try {
       const r = await post('commit', { repo, summary: $('#gSummary').value, description: $('#gDesc').value, files });
       if (G.repo === repo) {
@@ -1194,22 +1214,29 @@ const viewTogs = () => `<span class="viewtogs tgroup" role="group" aria-label="V
         G.hunkOff.clear(); G.excluded.clear();
         G.hist = freshHist();
       }
+      predict(repo, files.filter(f => !f.hunks).map(f => f.path), r.sha);
       toast(`Committed ${r.sha.slice(0, 7)}`, { undo: null });
     } catch (e) { fail(e); }
+    changeRuns(repo, -1);
     delete btn.dataset.busy;
-    if (G.repo === repo) { syncCommitBtn(); refreshRepo(); }
+    syncCommitBtn();
+    if (G.repo === repo) refreshRepo();
   }
 
   async function discardFiles(paths) {
     if (!paths.length) return;
+    const repo = G.repo;
     const ok = await confirmDialog({
       title: paths.length === 1 ? 'Discard changes?' : `Discard changes to ${paths.length} files?`,
       body: `${paths.length === 1 ? paths[0] : paths.slice(0, 8).join('\n') + (paths.length > 8 ? `\n...and ${paths.length - 8} more` : '')}\n\nThe files go back to the last commit (new files are removed). A copy of each is kept in Prompter's trash folder.`,
       ok: 'Discard changes', danger: true,
     });
     if (!ok) return;
-    try { const r = await post('discard', { repo: G.repo, files: paths }); toast(`Discarded ${r.discarded} file${r.discarded === 1 ? '' : 's'} (copies in Prompter's trash)`, { ms: 4000 }); } catch (e) { fail(e); }
-    refreshRepo();
+    changeRuns(repo, 1);
+    predict(repo, paths); // a failure brings the rows back with the refresh below
+    try { const r = await post('discard', { repo, files: paths }); toast(`Discarded ${r.discarded} file${r.discarded === 1 ? '' : 's'} (copies in Prompter's trash)`, { ms: 4000 }); } catch (e) { fail(e); }
+    changeRuns(repo, -1);
+    if (G.repo === repo) refreshRepo();
   }
 
   // ---------------------------------------------------------------- history
@@ -1611,7 +1638,7 @@ CM.register('git-modeseg', { priority: 50, match: t => t.closest('.viewtogs'), l
   // the next one waits twice as long as the last took (at most 5 s).
   async function applyWatch() {
     ev.timer = 0;
-    const wait = statusInflight ? 100 : statusEnd + Math.max(gitOn() ? 0 : 2000, Math.min(5000, statusMs * 2)) - performance.now();
+    const wait = statusInflight || changing.has(G.repo) ? 100 : statusEnd + Math.max(gitOn() ? 0 : 2000, Math.min(5000, statusMs * 2)) - performance.now();
     if (wait > 0) { ev.timer = setTimeout(applyWatch, wait); return; }
     const kinds = ev.kinds, paths = [...ev.paths], all = ev.all;
     ev.kinds = new Set(); ev.paths = new Set(); ev.all = false;

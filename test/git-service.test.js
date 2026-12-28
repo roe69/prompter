@@ -93,6 +93,21 @@ test('initial commit, hunk-level commit, history and commit diff', { skip }, asy
   await assert.rejects(svc.commitInfo(repo, 'HEAD; rm -rf /'), /bad commit id/);
 });
 
+test('commit takes only what was chosen: staged leftovers, renames and odd names', { skip }, async () => {
+  const { repo, svc, write, g } = scratch();
+  const inHead = () => g('show', '--name-status', '--no-renames', '--format=', 'HEAD').trim().split('\n').sort();
+  write('a.txt', 'a\n'); write('old.txt', 'some text that is kept\n'); write('[x].txt', 'x\n'); write('x.txt', 'x\n');
+  g('add', '-A'); g('commit', '-qm', 'init');
+  write('a.txt', 'a2\n'); g('add', 'a.txt'); write('[x].txt', 'x2\n'); write('x.txt', 'x2\n');
+  await svc.commit(repo, { summary: 'odd', files: [{ path: '[x].txt' }] });
+  assert.deepStrictEqual(inHead(), ['M\t[x].txt'], 'the staged a.txt stays out, and [x] is no pattern');
+  g('mv', 'old.txt', 'new.txt');
+  await svc.commit(repo, { summary: 'move', files: [{ path: 'new.txt' }] });
+  assert.deepStrictEqual(inHead(), ['A\tnew.txt', 'D\told.txt'], 'a rename takes its old name along');
+  await assert.rejects(svc.commit(repo, { summary: 'none', files: [{ path: 'new.txt' }] }), /no longer changed/);
+  assert.deepStrictEqual((await svc.status(repo)).files.map(f => f.path), ['a.txt', 'x.txt']);
+});
+
 test('discard keeps a backup, ignore appends to .gitignore, paths stay inside', { skip }, async () => {
   const { repo, svc, write, data } = scratch();
   write('keep.txt', 'v1\n');

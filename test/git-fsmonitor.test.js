@@ -42,6 +42,20 @@ test('status through the fsmonitor matches plain git status', { skip: process.pl
     fs.appendFileSync(path.join(repo, '.gitignore'), 'nd/\n'); await check('.gitignore');
     w('d9/f.txt', 'again'); await check('edit after that');
     g('commit', '-qam', 'c2'); await check('commit');
+    // Prompter's own commit and discard, a checkout: the copy is moved to HEAD, not made again.
+    const copy = () => { const d = path.join(data, 'git-index'); return fs.readFileSync(path.join(d, fs.readdirSync(d).find(f => f.endsWith('.answer'))), 'utf8').split('\0')[0]; };
+    await check('after the commit');
+    const token = copy();
+    w('d1/f.txt', 'y1'); w('d2/f.txt', 'y2'); w('d4/f.txt', 'y4'); w('d6/new.txt', 'n');
+    await svc.commit(repo, { summary: 'c3', files: [{ path: 'd1/f.txt' }, { path: 'd6/new.txt' }] }); await check('own commit');
+    w('d1/f.txt', 'z1'); await check('edit of a committed file, same size');
+    await svc.discard(repo, ['d1/f.txt', 'd2/f.txt']); await check('own discard');
+    g('checkout', '-q', '-b', 'other'); w('d0/f.txt', 'o0'); w('d0/more.txt', 'm'); g('add', 'd0'); g('commit', '-qm', 'c4'); await check('commit on a branch');
+    g('checkout', '-q', '-'); await check('checkout back');
+    w('d0/f.txt', 'q0'); await check('edit after a checkout');
+    assert.strictEqual(copy(), token, 'none of these needed a new copy');
+    g('add', 'd0/f.txt'); await check('stage again');
+    assert.notStrictEqual(copy(), token, 'a staged file needs one');
     const priv = fs.readdirSync(path.join(data, 'git-index')).filter(f => f.endsWith('.index'));
     assert.strictEqual(priv.length, 1, 'a private index was made');
     assert.ok(/FSMN/.test(fs.readFileSync(path.join(data, 'git-index', priv[0]), 'latin1')), 'the private index has the fsmonitor extension');
