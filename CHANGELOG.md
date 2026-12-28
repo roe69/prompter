@@ -13,6 +13,7 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 - A message sent right after a reply ends or is stopped stays on screen until its turn starts. It could disappear for a few seconds.
 - A message sent right after Stop goes out when the stopped reply has ended, instead of waiting in the queue.
+- On the new-session screen the @ file list and the / command list open below the message box. In a small window they keep a gap to the top instead of touching the title bar.
 
 ## [0.1.67]
 

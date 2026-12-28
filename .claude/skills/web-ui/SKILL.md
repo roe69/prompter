@@ -108,6 +108,7 @@ Plain JS and CSS, no build step, served to the window from `src/web/`.
 - A run's log is gone when its turn ends: to draw a state that needs stream events, write the CLI lines to a file,
   put them through `createTurnParser` and call the handler (`onTask`, `addMessage`) in the page with `Runtime.evaluate`.
   Edits to `src/web/` need a page reload there.
+- The `/` and `@` lists get their side and height from `placeList` in `app.js` (below the box on the new-session screen, above it in a chat); the pills' menus from `placeMenu`.
 - The `@` file list: `updateAt`/`atAsk` in `app.js` ask `/api/files/search`, answered by
   `src/server/fileSearch.js` (`test/fileSearch.test.js`). Its first answer in a folder is tracked files only,
   with `more: true` until the full index is built.

@@ -3724,6 +3724,22 @@ function placeMenu(m) {
   m.style.bottom = up ? `calc(100% + ${gap}px)` : 'auto';
   m.style.maxHeight = Math.max(160, up ? above : below) + 'px';
 }
+// The "/" and "@" lists: above the message box in a chat, below it on the new-session screen (the box
+// is mid-window there), and never against the edge of the view. The side does not depend on how many
+// rows match, so the list does not hop while typing.
+const LIST_MAX = 340;
+function placeList(el) {
+  const box = $('#composer .box').getBoundingClientRect(), view = $('#main').getBoundingClientRect(), gap = 8, pad = 12;
+  const above = box.top - view.top - gap - pad, below = view.bottom - box.bottom - gap - pad;
+  const down = document.body.classList.contains('home') && (below >= 200 || below >= above);
+  el.style.top = down ? `calc(100% + ${gap}px)` : 'auto';
+  el.style.bottom = down ? 'auto' : `calc(100% + ${gap}px)`;
+  el.style.maxHeight = Math.max(80, Math.min(LIST_MAX, down ? below : above)) + 'px';
+}
+{
+  const ro = new ResizeObserver(() => { for (const id of ['#slash', '#atMenu']) if ($(id).classList.contains('on')) placeList($(id)); });
+  ro.observe($('#main')); ro.observe($('#composer .box'));
+}
 function openAccounts(prov) { toggleMenu('limitsPop', true); ProvidersUI.openMenu(prov || provId()); }
 for (const id of MENUS) {
   const btn = $('#' + id).previousElementSibling;
@@ -5194,6 +5210,7 @@ function updateSlash(reset) {
   S.slash.sel = Math.min(S.slash.sel, items.length - 1);
   el.innerHTML = items.map((c, i) => `<div class="mi ${i === S.slash.sel ? 'sel' : ''}" data-i="${i}"><b>/${esc(c.name)}</b><small>${esc(c.hint ? c.hint + ' - ' : '')}${esc((c.desc || '').slice(0, 120))}</small>${NATIVE[c.name] ? '<span class="tag" title="Prompter does this itself, at once, also while a reply runs">app</span>' : needsTerminal(c.name) ? '<span class="tag">terminal</span>' : ''}</div>`).join('');
   el.classList.add('on');
+  placeList(el);
   el.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
 }
 function pickSlash(i) { const it = S.slash.items[i]; if (!it) return; CFG.slashUse = CFG.slashUse || {}; CFG.slashUse[it.name] = (CFG.slashUse[it.name] || 0) + 1; saveCfg(); $('#input').value = '/' + it.name + ' '; $('#slash').classList.remove('on'); $('#input').focus(); autosize(); validateSend(); }
@@ -6217,12 +6234,13 @@ function midPath(dir, max = 58) {
 }
 function renderAt() {
   const el = $('#atMenu'), items = S.at.items;
-  if (!items.length) { el.innerHTML = `<div class="note">No matching files${atCwd() ? '' : ' (no session folder: try @~/ or @/)'}</div>`; el.classList.add('on'); return; }
+  if (!items.length) { el.innerHTML = `<div class="note">No matching files${atCwd() ? '' : ' (no session folder: try @~/ or @/)'}</div>`; el.classList.add('on'); placeList(el); return; }
   el.innerHTML = items.map((it, i) => {
     const slash = it.path.lastIndexOf('/', it.path.length - 2), dir = slash >= 0 ? it.path.slice(0, slash + 1) : '', name = it.path.slice(slash + 1);
     return `<div class="mi ${i === S.at.sel ? 'sel' : ''} ${it.kind ? 'side' : ''}" data-i="${i}" role="option" aria-selected="${i === S.at.sel}">${icon(it.dir ? 'folder' : 'file')}<b>${esc(name)}${it.dir ? '/' : ''}</b><small title="${esc(it.path)}">${esc(midPath(dir, it.kind ? 50 : 58))}</small>${it.kind ? `<em class="atkind ${it.kind}">${it.kind === 'test' ? 'test' : 'resources'}</em>` : ''}</div>`;
   }).join('');
   el.classList.add('on');
+  placeList(el);
   el.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
 }
 function moveAt(i) {
