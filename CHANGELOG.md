@@ -4,6 +4,8 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.68]
+
 ### Added
 
 - A large paste shows in the message box as one short piece, like [pasted 120 lines]. The agent still gets the whole text. A click on its chip shows the text in the message.
@@ -14,6 +16,8 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 - A message sent right after a reply ends or is stopped stays on screen until its turn starts. It could disappear for a few seconds.
 - A message sent right after Stop goes out when the stopped reply has ended, instead of waiting in the queue.
 - On the new-session screen the @ file list and the / command list open below the message box. In a small window they keep a gap to the top instead of touching the title bar.
+- Stats no longer show about twice the real use for days estimated from Claude Code's own count.
+- Stats count replies made before their model had a price, once the price is known.
 
 ## [0.1.67]
 
@@ -1008,7 +1012,8 @@ First release of Prompter, a desktop front end for coding-agent CLIs. It grew ou
 - Routes answer HTTP 501 when the active provider lacks an optional member; child processes don't inherit an AppImage's own `PATH` / `LD_LIBRARY_PATH` entries.
 - Docs: README, CONTRIBUTING (with a provider skeleton), architecture and provider references, issue and PR templates.
 
-[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.67...HEAD
+[Unreleased]: https://github.com/roe69/prompter/compare/v0.1.68...HEAD
+[0.1.68]: https://github.com/roe69/prompter/compare/v0.1.67...v0.1.68
 [0.1.67]: https://github.com/roe69/prompter/compare/v0.1.66...v0.1.67
 [0.1.66]: https://github.com/roe69/prompter/compare/v0.1.65...v0.1.66
 [0.1.65]: https://github.com/roe69/prompter/compare/v0.1.64...v0.1.65
