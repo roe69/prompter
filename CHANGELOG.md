@@ -4,6 +4,13 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.68]
+
+### Added
+
+- A large paste shows in the message box as one short piece, like [pasted 120 lines]. The agent still gets the whole text. A click on its chip shows the text in the message.
+- Backspace and Delete remove a whole [image-1] or [pasted 120 lines] at once, with its attachment. Undo brings both back.
+
 ### Changed
 
 - Git view: a commit takes about half the time in a large repository, and discarded files leave the list at once.
@@ -12,16 +19,6 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 - A message you just sent no longer goes missing when you switch to another chat and back before the reply begins.
 - Committing or discarding a file with brackets or a star in its name, like [id].js, no longer takes other files that match the name as a pattern.
-
-## [0.1.68]
-
-### Added
-
-- A large paste shows in the message box as one short piece, like [pasted 120 lines]. The agent still gets the whole text. A click on its chip shows the text in the message.
-- Backspace and Delete remove a whole [image-1] or [pasted 120 lines] at once, with its attachment. Undo brings both back.
-
-### Fixed
-
 - A message sent right after a reply ends or is stopped stays on screen until its turn starts. It could disappear for a few seconds.
 - A message sent right after Stop goes out when the stopped reply has ended, instead of waiting in the queue.
 - On the new-session screen the @ file list and the / command list open below the message box. In a small window they keep a gap to the top instead of touching the title bar.
