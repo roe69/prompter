@@ -10,6 +10,7 @@ All notable changes to Prompter are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A message you just sent no longer goes missing when you switch to another chat and back before the reply begins.
 - Committing or discarding a file with brackets or a star in its name, like [id].js, no longer takes other files that match the name as a pattern.
 
 ## [0.1.68]

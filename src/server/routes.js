@@ -225,7 +225,7 @@ function createRouter(ctx) {
     let spec; try { spec = await provider.buildTurn(body, extras); } catch (e) { g.revoke(); throw fail(400, e.message); }
     // firstText: a new session is named from its first message at once (runs.js earlyTitle); not a command.
     const firstText = !body.sessionId && typeof firstText0 === 'string' && !/^\s*\//.test(firstText0) ? firstText0 : null;
-    const runId = runs.start(provider, { sessionId: body.sessionId, cwd: body.cwd, noPin, firstText }, withRevoke(spec, g.revoke));
+    const runId = runs.start(provider, { sessionId: body.sessionId, cwd: body.cwd, noPin, firstText, prompt: auto ? null : body.text }, withRevoke(spec, g.revoke));
     if (body.sessionId) held.delete(body.sessionId);
     if (asks) g.bind(runId); // the approve tool only works for this turn's own grant
     if (g.attach) g.attach(runId);

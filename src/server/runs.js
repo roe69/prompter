@@ -108,6 +108,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     // The caller's object is left as it is.
     if (ev.type !== 'delta') { run.lastAt = (ev.ts && Date.parse(ev.ts)) || (run.replaying ? run.lastAt || run.startedAt : Date.now()); ev = { ...ev, at: run.lastAt }; }
     run.events.push(ev);
+    if (ev.type === 'assistant') run.prompt = null; // the transcript has it by now (attach)
     send(run, ev);
   }
   // To the run's windows only: what is not kept with the run's events (a running command's output so far).
@@ -624,12 +625,12 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
   }
 
   /** @param {import('./providers').Provider} provider @param {import('./providers').TurnSpec} spec */
-  function start(provider, { sessionId, cwd, noPin = false, firstText = null }, spec) {
+  function start(provider, { sessionId, cwd, noPin = false, firstText = null, prompt = null }, spec) {
     const runId = crypto.randomUUID();
     let cleaned = false;
     const cleanup = () => { if (!cleaned && spec.cleanup) { cleaned = true; try { spec.cleanup(); } catch {} } };
     const parse = provider.createTurnParser();
-    if (!dir) return startPiped(provider, runId, { sessionId, cwd, noPin, firstText }, spec, parse, cleanup);
+    if (!dir) return startPiped(provider, runId, { sessionId, cwd, noPin, firstText, prompt }, spec, parse, cleanup);
     const f = files(runId);
     let child, wfd = null, holder = null;
     const fds = [];
@@ -652,7 +653,7 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     finally { for (const fd of fds) { try { fs.closeSync(fd); } catch {} } }
     child.unref();
     const run = newRun(runId, { sessionId, cwd, provider: provider.id, pid: child.pid, parse });
-    run.proc = child; run.cleanup = cleanup; run.onSession = spec.onSession || null; run.resumedSession = !!sessionId || noPin; run.firstText = sessionId ? null : firstText;
+    run.prompt = prompt; run.proc = child; run.cleanup = cleanup; run.onSession = spec.onSession || null; run.resumedSession = !!sessionId || noPin; run.firstText = sessionId ? null : firstText;
     child.on('error', err => broadcast(run, { type: 'error', text: String(err) }));
     if (spec.liveInput && (wfd != null || child.stdin)) {
       run.live = { stdin: null, holder, line: spec.liveInput.line, modeLine: spec.liveInput.mode || null, retractLine: spec.liveInput.retract || null, sent: [], pending: [], bg: 0, idle: false, closed: false, suggest: !!spec.liveInput.suggest && !!sessionId }; // the CLI suggests nothing before a chat's second reply
@@ -666,12 +667,12 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     return runId;
   }
 
-  function startPiped(provider, runId, { sessionId, cwd, noPin, firstText = null }, spec, parse, cleanup) {
+  function startPiped(provider, runId, { sessionId, cwd, noPin, firstText = null, prompt = null }, spec, parse, cleanup) {
     let proc;
     try { proc = spawn(spec.command.file, spec.command.args, { cwd: spec.cwd, env: withGit(runEnv(spec.env, runId)), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: !!spec.command.verbatim }); }
     catch (e) { cleanup(); throw e; }
     const run = newRun(runId, { sessionId, cwd, provider: provider.id, parse });
-    run.proc = proc; run.cleanup = cleanup; run.onSession = spec.onSession || null; run.resumedSession = !!sessionId || noPin; run.firstText = sessionId ? null : firstText;
+    run.prompt = prompt; run.proc = proc; run.cleanup = cleanup; run.onSession = spec.onSession || null; run.resumedSession = !!sessionId || noPin; run.firstText = sessionId ? null : firstText;
     proc.stdout.on('data', chunk => feed(run, chunk.toString('utf8')));
     proc.stderr.on('data', c => { run.stderr = (run.stderr + c.toString('utf8')).slice(-20000); });
     proc.on('error', err => broadcast(run, { type: 'error', text: String(err) }));
@@ -713,6 +714,9 @@ function createRuns({ store, activeBySession, dataDir = null, providerFor = null
     const run = runs.get(runId);
     if (!run) return false;
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    // Its message, until the reply has begun: the CLI writes it to the transcript only after it has
+    // started (seconds), so a window that opens the chat before that has it from nowhere else.
+    if (run.prompt && !run.done) res.write(`data: ${JSON.stringify({ type: 'prompt', text: run.prompt, at: run.startedAt })}\n\n`);
     for (const ev of run.events) res.write(`data: ${JSON.stringify(ev)}\n\n`);
     if (run.done) { res.end(); return true; }
     for (const ev of tails.snapshot(run)) res.write(`data: ${JSON.stringify(ev)}\n\n`);

@@ -408,3 +408,21 @@ test('a message refused as busy is shown once, back in the queue', async () => {
   await q.drain('s');
   assert.deepStrictEqual(q.shown('s').map(x => [x.id, !!x.starting]), [[a.id, false]]);
 });
+
+test('a turn\'s own message goes to a window that opens the chat before the reply has begun', async () => {
+  const { createRuns } = require('../src/server/runs');
+  const store = { state: { prefs: {}, pins: [] }, save() {}, setListFlag() {} };
+  const provider = { id: 'fake', capabilities: {}, findSession: () => null, createTurnParser: () => line => ({ events: [JSON.parse(line)] }) };
+  const runs = createRuns({ store, activeBySession: new Map(), providerFor: () => provider });
+  const script = 'setTimeout(()=>console.log(JSON.stringify({type:"assistant",message:{content:[]}})),300);setTimeout(()=>{},900)';
+  const id = runs.start(provider, { sessionId: 'sid', cwd: process.cwd(), prompt: 'hello there' }, { command: { file: process.execPath, args: ['-e', script] }, cwd: process.cwd(), env: process.env });
+  const open = () => { const seen = []; let begun, ended; const reply = new Promise(r => { begun = r; }), end = new Promise(r => { ended = r; }); runs.attach(id, { on() {} }, { writeHead() {}, write(d) { const ev = JSON.parse(d.slice(6)); seen.push(ev); if (ev.type === 'assistant') begun(); }, end() { ended(); } }); return { seen, reply, end }; };
+  const early = open();
+  assert.strictEqual(early.seen[0].type, 'prompt');
+  assert.strictEqual(early.seen[0].text, 'hello there');
+  assert.ok(early.seen[0].at > 0);
+  await early.reply;
+  const late = open();
+  assert.ok(!late.seen.some(e => e.type === 'prompt'), 'the transcript has it by then');
+  await Promise.all([early.end, late.end]);
+});

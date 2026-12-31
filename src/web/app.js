@@ -3531,7 +3531,8 @@ async function openSession(id) {
   if (!SPLIT && window.Split && Split.intercept(id)) return;
   saveDraft(); stashRunOpts();
   closeStream();
-  S.gen = (S.gen || 0) + 1; // what is still being built for the chat left behind (renderOlder) stops
+  const gen = S.gen = (S.gen || 0) + 1; // what is still being built for the chat left behind (renderOlder) stops
+  S.opening = id;
   S.tailAt = 0;
   S.pendingProv = null; S.current = id; S.suggest = null; browserScope(id); restoreDraft(); loadRunOpts(); syncProvider(); S.toolEls.clear(); S.feeds.clear(); S.feedStats.clear(); S.wf.clear(); S.agentModel.clear(); S.agentRuns.clear(); S.agentIds.clear(); S.commits = []; S.lastCd = null; S.edited = []; S.touched = []; S.seen.clear(); S.live = null; S.ctx = null; S.coldArmed = 0; S.fallback = null;
   S.cost = null; S.costMap = null; renderCost(); // never show the previous session's figure while this one loads
@@ -3543,8 +3544,9 @@ async function openSession(id) {
   let data;
   // Long chats open at once: the back end gives the last few exchanges only (?tail=1), drawn now.
   // The history above them is fetched and built off-screen afterwards (renderOlder).
-  try { data = await getJSON('/api/session/' + id + '?tail=1'); } catch { if (S.current === id) thread().innerHTML = '<div class="errbox">Session not found.</div>'; return false; }
-  if (S.current !== id) return;
+  try { data = await getJSON('/api/session/' + id + '?tail=1'); } catch { if (S.gen === gen) { S.opening = null; if (S.current === id) thread().innerHTML = '<div class="errbox">Session not found.</div>'; } return false; }
+  if (S.current !== id || S.gen !== gen) return;
+  S.opening = null;
   S.cwd = data.meta.cwd; S.meta = data.meta; if (data.provider) S.meta.provider = data.provider;
   window.dispatchEvent(new Event('prompter-session')); // the session's own view (Code, Git) comes back: workspace.js
   if (!syncProvider()) sanitizeRunOpts();
@@ -3556,6 +3558,7 @@ async function openSession(id) {
   fallbackOf(old ? old.scan.concat(msgs) : msgs);
   S.ext = { id, keys: new Set(extKeys(msgs)), live: !!data.external };
   for (const m of msgs) addMessage(m);
+  S.userAt = Math.max(0, ...msgs.map(m => (m.type === 'user' && Date.parse(m.ts || '')) || 0));
   drawEnd();
   // When the part drawn here begins. A running reply's earlier events that are older belong to the
   // history above it, which renderOlder draws: the replay leaves them out (attachRun).
@@ -3567,6 +3570,8 @@ async function openSession(id) {
   if (chatRunning) S.turnCost = null; else { flushTurnCost(); closeAssistant(); }
   renderCost();
   setBusyExternal(!!data.external);
+  // Left and opened again while its message is still being sent (send): the message shows here too.
+  if (S.sending?.sid === id && !data.running) thread().append(...S.sending.els);
   // At the end before the first frame is drawn (the chat left behind may have been scrolled up),
   // and again once the layout has settled.
   scrollDown(true); requestAnimationFrame(() => scrollDown(true));
@@ -5318,6 +5323,10 @@ function attachRun(runId, fromHistory) {
         if (!S.current && ev.sessionId && S.pendingRows.has(runId)) S.pendingRows.get(runId).id = ev.sessionId;
         if (!S.current && ev.sessionId) { browserScope(ev.sessionId, 'run:' + runId); browserScope(ev.sessionId, ''); S.pendingProv = provId(); S.current = ev.sessionId; S.cwd = ev.cwd; CFG.lastSession = ev.sessionId; stashRunOpts(); saveCfg(); splitNotify(); loadSessions(); syncPills(); flushEarlyQueue(); window.dispatchEvent(new CustomEvent('prompter-session', { detail: 'started' })); }
         return;
+      // The message this turn answers, when the chat was drawn before the transcript had it.
+      case 'prompt':
+        if (!S.replaying || above(ev) || S.userAt >= ev.at || $$('#thread > .msg.user').some(u => { const m = META.get(u); return m && !m.ts && m.text === ev.text; })) return;
+        closeAssistant(); thread().appendChild(userBubble(ev.text)); { const w = $('#working'); if (w) thread().appendChild(w); } return;
       case 'delta': endWaiting(); if (S.suggest) setSuggestion(null); onDelta(ev); return;
       case 'suggestion': if (S.current) setSuggestion(ev.text); return;
       case 'title': if (!S.replaying) loadSessions(); return; // a new session's name (runs.js earlyTitle)
@@ -5549,9 +5558,10 @@ async function send(mode = null) {
   early.classList.add('sending');
   note.className = 'working'; note.id = 'sending'; note.innerHTML = `${icon('spark')}<span>${S.prefs?.syncUpstream === false ? 'Sending' : 'Syncing the repositories'}${GL.hdots}</span>`;
   thread().append(early, note); scrollDown(true);
+  if (sid) S.sending = { sid, els: [early, note] };
   // The turn did not end after all (its reply went on): the message waits in the queue like any other.
-  if (ending && !(await ending) && S.current === sid) { S.dispatching = false; note.remove(); early.remove(); for (const a of att) if (a.url) URL.revokeObjectURL(a.url); dropDraft(); enqueue(text, null); return; }
-  let sent; try { sent = await dispatch(text, { early, sid }); } finally { S.dispatching = false; note.remove(); }
+  if (ending && !(await ending) && S.current === sid) { S.dispatching = false; S.sending = null; note.remove(); early.remove(); for (const a of att) if (a.url) URL.revokeObjectURL(a.url); dropDraft(); enqueue(text, null); return; }
+  let sent; try { sent = await dispatch(text, { early, sid }); } finally { S.dispatching = false; S.sending = null; note.remove(); }
   if (sent) { for (const a of att) if (a.url) URL.revokeObjectURL(a.url); dropDraft(); return; }
   // Refused: the message goes back in the box (unless something new was typed there) and off the chat.
   early.remove();
@@ -5568,6 +5578,9 @@ async function dispatch(text, { early = null, sid = S.current } = {}) {
   try { data = await postJSON('/api/send', body); } catch (e) { toast(e.message); return false; }
   // Another chat was opened while the repositories synced: the turn runs there, this view stays.
   if (S.current !== sid) { early?.remove(); if (data.runId && !sid) S.pendingRows.set(data.runId, { id: 'pending:' + data.runId, title: String(text).split('\n').find(l => l.trim())?.trim().slice(0, 80) || 'New chat', cwd: body.cwd === NOFOLDER ? '' : body.cwd, provider: provId(), mtime: Date.now(), running: data.runId, at: Date.now() }); loadSessions(); return true; }
+  // The chat was left and is being opened again: opened once more, now with the turn running.
+  if (sid && S.opening === sid) { early?.remove(); openSession(sid); return true; }
+  if (S.runId && S.runId === data.runId) { early?.remove(); return true; } // opened again with the turn already in it
   // A reply of this session was still running (this window had lost track of it): the back end
   // queued the message for it. Follow that reply; the message shows in the queue, or as a new
   // turn when it went out at once.
