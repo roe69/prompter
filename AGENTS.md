@@ -59,6 +59,7 @@ router: invoke ..."). Invoke it with the Skill tool before any other tool. With 
 | A provider, its models, sessions or cost; API providers and the built-in agent | `providers` |
 | Usage, plan limits, cost and lifetime stats: where a figure comes from | `usage` |
 | The built-in MCP server and its tools, grants, permission prompts | `mcp-tools` |
+| Sync every repository on the machine; update the installed Prompter to the newest release | `machine-sync` |
 | Make, refine, split or retire a skill; a new lookup command | `skill-authoring` |
 | Audit the skills against recent prompts and commits | `skill-audit` |
 

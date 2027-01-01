@@ -19,6 +19,8 @@ const AUDIT_DAYS = 14;
 const RULES = [
   ['skill-audit', /\bmy last \d+ prompts|\blast \d+ prompts\b|what do i keep (asking|repeating)|\b(audit|review|prune|clean ?up)\b[^.\n]{0,25}\b(skills?|playbooks?|tooling)\b|\bskills? (audit|review)\b/],
   ['skill-authoring', /\b(make|create|add|write|maintain|update|refine|fix|split|remove|retire|delete)\b[^.\n]{0,30}\b(skills?|playbooks?)\b|this should be a skill|we keep doing|wrong skill|skill (was|is) (wrong|not relevant)|\batlas\b|quick ?look ?ups?|lookup tools?/],
+  // Before release ("update my prompter" would match its install rule).
+  ['machine-sync', /\b(sync|pull|update)\b[^.\n]{0,30}\b(all|every)\b[^.\n]{0,30}\brepo(s|sitor(y|ies))?\b|\bupdate\b[^.\n]{0,15}\bprompter\b[^.\n]{0,30}\b(latest|newest)\b|\b(my )?prompter is out of date\b|\bon the latest version\b/],
   // The public site in docs/, before release ("publish the website") and web-ui ("download button").
   ['website', /\bseo\b|\bwhen people google\b|\bnatural(ly)? traffic\b|\bgithub pages\b|\bweb ?site\b|\blanding page\b|\bdownload button\b|\bsocial preview\b|\bsitemap\b/],
   // A chat that hangs often names what it waits for ("... the deploy run"): the symptom leads.
